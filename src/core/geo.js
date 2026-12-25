@@ -35,11 +35,13 @@ export function getRelativeAngle(targetBearing, myHeading) {
   return ((targetBearing - myHeading + 540) % 360) - 180;
 }
 
-export function formatDistanceThai(meters) {
+export function formatDistance(meters) {
   if (meters == null || Number.isNaN(meters)) return '—';
   if (meters < 1000) return `${Math.round(meters)}m`;
   return `${(meters / 1000).toFixed(2)}km`;
 }
+
+export const formatDistanceThai = formatDistance;
 
 export function getCardinal(deg) {
   const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
@@ -585,7 +587,7 @@ export class GeoTracker {
 
       const distLabel =
         !isMe && this.coords
-          ? ` · ${formatDistanceThai(getDistanceMeters(this.coords.lat, this.coords.lng, gps.lat, gps.lng))}`
+          ? ` · ${formatDistance(getDistanceMeters(this.coords.lat, this.coords.lng, gps.lat, gps.lng))}`
           : '';
 
       const html = `

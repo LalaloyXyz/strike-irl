@@ -1231,7 +1231,7 @@ input::placeholder {
 /* ==================== KILL FEED & OTHER PLAYERS HP ==================== */
 .kill-feed {
   position: absolute;
-  top: calc(184px + var(--safe-top));
+  top: calc(224px + var(--safe-top));
   right: calc(12px + var(--safe-right));
   z-index: 20;
   display: flex;

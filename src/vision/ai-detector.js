@@ -1,7 +1,7 @@
 // Zero-Freeze Real-Time AI Human Detection (Off-Main-Thread Web Worker + Safe Fallback)
 // + 60 FPS Gyro-Compensated Predictive Tracker + Bearing & Apparent-Height Spatial Fusion
 
-import { formatDistanceThai, getBearingDegrees, getDistanceMeters, getRelativeAngle } from './geo.js?v=16';
+import { formatDistance, getBearingDegrees, getDistanceMeters, getRelativeAngle } from '../core/geo.js?v=18';
 
 const BASE_CAMERA_HFOV_DEG = 64;
 const BASE_CAMERA_VFOV_DEG = 58;
@@ -93,7 +93,8 @@ export class BodyDetector {
       const timer = setTimeout(() => finish(false), 16000);
 
       try {
-        const w = new Worker('js/ai-worker.js?v=16');
+        const workerUrl = new URL('./ai-worker.js?v=18', import.meta.url);
+        const w = new Worker(workerUrl);
         this.worker = w;
 
         w.onmessage = (e) => {
@@ -748,7 +749,7 @@ export class BodyDetector {
           isAlly: false,
         });
       } else if (matched) {
-        const distStr = t.matchedDistance != null ? formatDistanceThai(t.matchedDistance) : '';
+        const distStr = t.matchedDistance != null ? formatDistance(t.matchedDistance) : '';
         const subTag =
           matched.hp <= 0
             ? 'KIA'
@@ -877,7 +878,7 @@ function drawFloatingUserNameplate(
 function drawSpatialWaypoint(ctx, w, h, sp) {
   const { player, isAlly, distance, relAngle, projectedX, inFov } = sp;
   const accent = player.hp <= 0 ? '#71717a' : isAlly ? '#22c55e' : '#ff4655';
-  const distStr = distance != null ? formatDistanceThai(distance) : '';
+  const distStr = distance != null ? formatDistance(distance) : '';
 
   if (inFov && projectedX >= 36 && projectedX <= w - 36) {
     const wy = Math.max(120, Math.min(h * 0.42, h * 0.35));
