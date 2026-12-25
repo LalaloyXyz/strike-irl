@@ -16,7 +16,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Prompt:wght@400;500;600&display=swap" rel="stylesheet" />
 
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.min.css" />
-  <link rel="stylesheet" href="styles.css?v=9" />
+  <link rel="stylesheet" href="styles.css?v=10" />
 </head>
 <body>
   <!-- ==================== LOBBY SCREEN ==================== -->
@@ -374,12 +374,21 @@
             <button id="btn-reload" class="hud-pill-btn" type="button" aria-label="รีโหลด">รีโหลด</button>
           </div>
         </div>
-
-        <button id="btn-fire" class="fire-trigger" type="button" aria-label="ยิง">
-          <span class="fire-trigger-inner"></span>
-        </button>
       </div>
     </footer>
+
+    <!-- ERGONOMIC THUMB-ZONE FLOATING FIRE TRIGGER -->
+    <button id="btn-fire" class="fire-trigger" type="button" aria-label="ยิง">
+      <span class="fire-trigger-inner">
+        <svg class="fire-trigger-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="5" />
+          <line x1="12" y1="2" x2="12" y2="5.5" />
+          <line x1="12" y1="18.5" x2="12" y2="22" />
+          <line x1="2" y1="12" x2="5.5" y2="12" />
+          <line x1="18.5" y1="12" x2="22" y2="12" />
+        </svg>
+      </span>
+    </button>
 
     <!-- MINIMAL RESPAWN OVERLAY -->
     <div id="respawn-overlay" class="respawn-overlay" hidden>
