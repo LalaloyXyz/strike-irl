@@ -152,11 +152,49 @@ export class GeoTracker {
     this._absHandler = null;
     this._relHandler = null;
 
+    // Smooth remote-player GPS interpolation cache: id -> { prevLat, prevLng, targetLat, targetLng, updatedAt }
+    this._interpGps = new Map();
+
     // Leaflet map references
     this.map = null;
     this.markers = new Map();
     this.pingMarkers = [];
     this.mapInitialized = false;
+  }
+
+  // Smoothly interpolate remote player GPS over ~220ms so radar & AR waypoints glide without teleporting
+  getInterpolatedGps(player, now = performance.now()) {
+    const raw = player?.gps;
+    if (!raw || raw.lat == null || raw.lng == null) return null;
+    const id = player.id;
+    let entry = this._interpGps.get(id);
+    if (!entry) {
+      entry = {
+        prevLat: raw.lat,
+        prevLng: raw.lng,
+        targetLat: raw.lat,
+        targetLng: raw.lng,
+        updatedAt: now,
+      };
+      this._interpGps.set(id, entry);
+      return raw;
+    }
+
+    if (entry.targetLat !== raw.lat || entry.targetLng !== raw.lng) {
+      const tPrev = Math.min(1, (now - entry.updatedAt) / 220);
+      entry.prevLat = entry.prevLat + (entry.targetLat - entry.prevLat) * tPrev;
+      entry.prevLng = entry.prevLng + (entry.targetLng - entry.prevLng) * tPrev;
+      entry.targetLat = raw.lat;
+      entry.targetLng = raw.lng;
+      entry.updatedAt = now;
+    }
+
+    const t = Math.min(1, (now - entry.updatedAt) / 220);
+    return {
+      lat: entry.prevLat + (entry.targetLat - entry.prevLat) * t,
+      lng: entry.prevLng + (entry.targetLng - entry.prevLng) * t,
+      accuracy: raw.accuracy,
+    };
   }
 
   startGps() {
@@ -381,10 +419,13 @@ export class GeoTracker {
         ctx.stroke();
       });
 
+      const now = performance.now();
       Object.values(players).forEach((p) => {
-        if (p.id === myId || !p.gps || p.gps.lat == null) return;
-        const dist = getDistanceMeters(this.coords.lat, this.coords.lng, p.gps.lat, p.gps.lng);
-        const bearing = getBearingDegrees(this.coords.lat, this.coords.lng, p.gps.lat, p.gps.lng);
+        if (p.id === myId) return;
+        const pGps = this.getInterpolatedGps(p, now);
+        if (!pGps) return;
+        const dist = getDistanceMeters(this.coords.lat, this.coords.lng, pGps.lat, pGps.lng);
+        const bearing = getBearingDegrees(this.coords.lat, this.coords.lng, pGps.lat, pGps.lng);
         const relRad = toRad(getRelativeAngle(bearing, this.heading)) - Math.PI / 2;
         const clamped = dist > this.radarRangeMeters;
         const r = Math.min(radius - 6, (dist / this.radarRangeMeters) * radius);
@@ -474,9 +515,12 @@ export class GeoTracker {
         ctx.fill();
       });
 
+      const now = performance.now();
       Object.values(players).forEach((p) => {
-        if (p.id === myId || !p.gps || p.gps.lat == null || p.hp <= 0) return;
-        const b = getBearingDegrees(this.coords.lat, this.coords.lng, p.gps.lat, p.gps.lng);
+        if (p.id === myId || p.hp <= 0) return;
+        const pGps = this.getInterpolatedGps(p, now);
+        if (!pGps) return;
+        const b = getBearingDegrees(this.coords.lat, this.coords.lng, pGps.lat, pGps.lng);
         const rel = getRelativeAngle(b, heading);
         const clamped = Math.max(-56, Math.min(56, rel));
         const x = center + clamped * pxPerDeg;

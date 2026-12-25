@@ -1,7 +1,7 @@
 // Serverless WebRTC P2P Multiplayer via PeerJS
 // Authoritative Host-Star Topology + Shield/Armor + Bug-Free Timestamp Respawn Sync
 
-import { getBearingDegrees, getDistanceMeters, getRelativeAngle } from './geo.js?v=7';
+import { getBearingDegrees, getDistanceMeters, getRelativeAngle } from './geo.js?v=8';
 
 const PEER_PREFIX = 'realarena-v1-';
 const ROOM_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -112,6 +112,7 @@ function makePlayer(id, name, team, weaponId = 'rifle', isHost = false) {
 export class ArenaNetwork {
   constructor({
     onStateUpdate,
+    onPositionsUpdate,
     onMatchStart,
     onReturnToLobby,
     onHitReceived,
@@ -122,6 +123,7 @@ export class ArenaNetwork {
     onDisconnect,
   }) {
     this.onStateUpdate = onStateUpdate;
+    this.onPositionsUpdate = onPositionsUpdate;
     this.onMatchStart = onMatchStart;
     this.onReturnToLobby = onReturnToLobby;
     this.onHitReceived = onHitReceived;
@@ -148,6 +150,8 @@ export class ArenaNetwork {
     this.pings = [];
     this.respawnDeadlines = new Map();
     this.hostTickerId = null;
+    this.posBatchTickerId = null;
+    this._posDirty = false;
   }
 
   startSolo({ name, team, matchMode, weaponId = 'rifle' }) {
@@ -278,6 +282,29 @@ export class ArenaNetwork {
 
   _startHostTicker() {
     if (this.hostTickerId) clearInterval(this.hostTickerId);
+    if (this.posBatchTickerId) clearInterval(this.posBatchTickerId);
+
+    // 10 Hz coalesced lightweight position broadcaster (tiny [lat, lng, acc, heading] tuples)
+    this.posBatchTickerId = setInterval(() => {
+      if (!this.isHost || !this._posDirty) return;
+      this._posDirty = false;
+      const packed = {};
+      for (const p of Object.values(this.players)) {
+        if (p.gps && p.gps.lat != null) {
+          packed[p.id] = [
+            Number(p.gps.lat.toFixed(6)),
+            Number(p.gps.lng.toFixed(6)),
+            Math.round(p.gps.accuracy || 0),
+            Math.round(p.heading || 0),
+          ];
+        }
+      }
+      if (this.conns.size > 0) {
+        this._broadcast({ type: 'POS_BATCH', payload: packed });
+      }
+      this.onPositionsUpdate?.();
+    }, 110);
+
     // Unified 500ms authoritative simulation loop on Host:
     // 1. Processes respawns reliably (never misses or double-fires even if mobile browser throttles timeouts)
     // 2. Regenerates shield (+5/sec after 6s out of combat)
@@ -417,10 +444,15 @@ export class ArenaNetwork {
     if (type === 'GPS_UPDATE') {
       const p = this.players[senderId];
       if (!p) return;
+      const hadGps = Boolean(p.gps);
       p.gps = payload?.gps || p.gps;
       p.heading = typeof payload?.heading === 'number' ? payload.heading : p.heading;
       p.lastSeen = Date.now();
-      this._broadcastState();
+      this._posDirty = true;
+      // On first GPS lock in waiting room, emit state once so GPS badge turns green immediately
+      if (!hadGps && p.gps && this.matchState === 'waiting') {
+        this._broadcastState();
+      }
       return;
     }
 
@@ -453,6 +485,21 @@ export class ArenaNetwork {
   _handleHostMessage(msg) {
     if (!msg || typeof msg !== 'object') return;
     const { type, payload } = msg;
+
+    if (type === 'POS_BATCH') {
+      if (payload && typeof payload === 'object') {
+        const now = Date.now();
+        for (const [pid, tuple] of Object.entries(payload)) {
+          const p = this.players[pid];
+          if (!p || !Array.isArray(tuple) || tuple.length < 2) continue;
+          p.gps = { lat: tuple[0], lng: tuple[1], accuracy: tuple[2] ?? 10 };
+          if (typeof tuple[3] === 'number') p.heading = tuple[3];
+          p.lastSeen = now;
+        }
+        this.onPositionsUpdate?.();
+      }
+      return;
+    }
 
     if (type === 'STATE_SYNC') {
       const prevMatchState = this.matchState;
@@ -557,17 +604,21 @@ export class ArenaNetwork {
 
   sendGps(gps, heading) {
     const me = this.players[this.myId];
+    const hadGps = Boolean(me?.gps);
     if (me) {
       me.gps = gps;
       me.heading = heading;
       me.lastSeen = Date.now();
     }
     if (this.isSolo) {
-      this._emitState();
+      this.onPositionsUpdate?.();
       return;
     }
     if (this.isHost) {
-      this._broadcastState();
+      this._posDirty = true;
+      if (!hadGps && gps && this.matchState === 'waiting') {
+        this._broadcastState();
+      }
     } else if (this.hostConn && this.hostConn.open) {
       this.hostConn.send({ type: 'GPS_UPDATE', payload: { gps, heading } });
     }
@@ -768,6 +819,11 @@ export class ArenaNetwork {
       clearInterval(this.hostTickerId);
       this.hostTickerId = null;
     }
+    if (this.posBatchTickerId) {
+      clearInterval(this.posBatchTickerId);
+      this.posBatchTickerId = null;
+    }
+    this._posDirty = false;
     this.respawnDeadlines.clear();
     for (const conn of this.conns.values()) {
       try {

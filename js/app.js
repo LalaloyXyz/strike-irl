@@ -1,8 +1,8 @@
 // REAL ARENA v3 — Next-Gen Tactical AR FPS Controller
 // Features: 1st-Person Weapon Viewmodel, Dual Shield+HP, All-Player HP Bars, Bug-Free Timestamp Respawn
 
-import { audio } from './audio.js?v=7';
-import { BodyDetector } from './ai-detector.js?v=7';
+import { audio } from './audio.js?v=8';
+import { BodyDetector } from './ai-detector.js?v=8';
 import {
   GeoTracker,
   formatDistanceThai,
@@ -10,9 +10,9 @@ import {
   getCardinal,
   getDistanceMeters,
   getRelativeAngle,
-} from './geo.js?v=7';
-import { ArenaNetwork, MAX_HP, MAX_SHIELD, RESPAWN_DURATION_MS, resolveShotTarget } from './network.js?v=7';
-import { WeaponViewmodel } from './weapon-view.js?v=7';
+} from './geo.js?v=8';
+import { ArenaNetwork, MAX_HP, MAX_SHIELD, RESPAWN_DURATION_MS, resolveShotTarget } from './network.js?v=8';
+import { WeaponViewmodel } from './weapon-view.js?v=8';
 
 const WEAPONS = {
   rifle: {
@@ -22,8 +22,9 @@ const WEAPONS = {
     pips: 15,
     bodyDmg: 25,
     headDmg: 55,
-    cooldownMs: 170,
+    cooldownMs: 145,
     reloadMs: 1350,
+    auto: true,
     defaultZoom: false,
   },
   pistol: {
@@ -200,8 +201,15 @@ const state = {
   respawnDurationMs: RESPAWN_DURATION_MS,
   lastRespawnReqAt: 0,
   rafId: null,
-  lastDetectAt: 0,
+  lastRadarDrawAt: 0,
   lastGpsBroadcastAt: 0,
+  lastRosterPosRefreshAt: 0,
+  lastRoundedHeading: -1,
+  lastLockSig: '',
+  lastTargetStripSig: '',
+  lastPipWeaponId: '',
+  autoFireId: null,
+  lastPointerFireAt: 0,
   roomState: {
     roomCode: 'SOLO',
     isHost: true,
@@ -299,7 +307,7 @@ const geo = new GeoTracker({
   onGpsUpdate: (coords) => {
     myCoordsText.textContent = `GPS ${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)} (±${coords.accuracy}m)`;
     const now = Date.now();
-    if ((state.inArena || state.inWaiting) && now - state.lastGpsBroadcastAt > 250) {
+    if ((state.inArena || state.inWaiting) && now - state.lastGpsBroadcastAt >= 180) {
       state.lastGpsBroadcastAt = now;
       network.sendGps(coords, geo.heading);
     }
@@ -309,7 +317,10 @@ const geo = new GeoTracker({
   },
   onHeadingUpdate: (heading) => {
     const rounded = Math.round(heading) % 360;
-    compassHeadingEl.textContent = `${String(rounded).padStart(3, '0')}° ${getCardinal(rounded)}`;
+    if (rounded !== state.lastRoundedHeading) {
+      state.lastRoundedHeading = rounded;
+      compassHeadingEl.textContent = `${String(rounded).padStart(3, '0')}° ${getCardinal(rounded)}`;
+    }
   },
   onStatusChange: (level, text) => {
     gpsBadge.className = `gps-dot gps-dot--${level}`;
@@ -320,6 +331,17 @@ const geo = new GeoTracker({
 });
 
 const network = new ArenaNetwork({
+  onPositionsUpdate: () => {
+    const now = Date.now();
+    if (!mapModal.hidden) {
+      refreshMapModal();
+    }
+    // Lightweight distance refresh on left roster cards at ~2 Hz (dirty-checked, zero wasted DOM!)
+    if (state.inArena && now - state.lastRosterPosRefreshAt >= 450) {
+      state.lastRosterPosRefreshAt = now;
+      renderTargetStrip();
+    }
+  },
   onStateUpdate: (rs) => {
     state.roomState = rs;
     const me = rs.players[rs.myId];
@@ -330,6 +352,7 @@ const network = new ArenaNetwork({
 
       if (state.inArena) {
         if (me.hp <= 0) {
+          stopAutoFire();
           const rem = me.respawnRemainingMs > 0 ? me.respawnRemainingMs : RESPAWN_DURATION_MS;
           if (!state.respawnActive) {
             startRespawnCountdown(me.killedBy || 'คู่ต่อสู้', rem);
@@ -551,6 +574,8 @@ function enterWaitingRoom() {
   syncFullscreenUI();
 
   geo.startGps();
+  // Preload & warm up AI WebGL shaders in Waiting Room so match starts at 0ms lag!
+  detector.init();
 
   waitingQrBox.innerHTML = '';
   if (typeof window.qrcode === 'function') {
@@ -567,6 +592,7 @@ function enterWaitingRoom() {
 function returnToWaitingRoomLocally() {
   state.inArena = false;
   state.respawnActive = false;
+  stopAutoFire();
   clearTimeout(state.reloadTimeoutId);
   if (state.rafId) {
     cancelAnimationFrame(state.rafId);
@@ -693,6 +719,9 @@ function exitArena() {
   state.inWaiting = false;
   state.inArena = false;
   state.respawnActive = false;
+  state.lastTargetStripSig = '';
+  state.lastLockSig = '';
+  stopAutoFire();
   clearTimeout(state.reloadTimeoutId);
   if (state.rafId) {
     cancelAnimationFrame(state.rafId);
@@ -725,12 +754,14 @@ async function startCamera(facing = 'environment') {
   try {
     let stream;
     try {
+      // Request crisp 60fps mobile-friendly resolution (half GPU texture overhead of 1080p/4K!)
       stream = await navigator.mediaDevices.getUserMedia({
         audio: false,
         video: {
           facingMode: { ideal: facing },
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
+          width: { ideal: 960, max: 1280 },
+          height: { ideal: 540, max: 720 },
+          frameRate: { ideal: 60, min: 30 },
         },
       });
     } catch {
@@ -792,18 +823,16 @@ function startGameLoop() {
   const tick = (now) => {
     if (!state.inArena) return;
 
-    // 1. AI detection throttled (~14 fps) so phones stay responsive & cool
-    if (now - state.lastDetectAt >= 68) {
-      state.lastDetectAt = now;
-      detector.detectFrame(
-        cameraVideo,
-        arCanvas.width,
-        arCanvas.height,
-        state.facingMode === 'user'
-      );
-    }
+    const zoomFactor = state.zoomed ? 1.85 : 1;
+    const isMirrored = state.facingMode === 'user';
 
-    // 2. Render AI overlay + real-world spatial AR user nameplates anchored directly above each player
+    // 1. 60 FPS Gyro-Compensated & Velocity-Predicted Box Smoothing (ZERO pan stutter between AI frames!)
+    detector.step60Fps(now, arCanvas.width, arCanvas.height, geo.heading, geo.hasCompass, zoomFactor, isMirrored);
+
+    // 2. Non-blocking Adaptive AI Inference (interleaved COCO + MoveNet, never blocks 60 FPS!)
+    detector.maybeDetectFrame(cameraVideo, arCanvas.width, arCanvas.height, isMirrored);
+
+    // 3. Render AR overlay + real-world spatial user nameplates with smooth interpolated GPS
     const rs = state.roomState;
     const me = rs.players[rs.myId];
     const spatialCtx = !rs.isSolo
@@ -815,41 +844,53 @@ function startGameLoop() {
           myHeading: geo.heading,
           hasCompass: geo.hasCompass,
           manualTargetId: state.manualTargetId,
-          mirrored: state.facingMode === 'user',
+          mirrored: isMirrored,
           players: rs.players,
+          getGps: (p) => geo.getInterpolatedGps(p, now),
         }
       : null;
 
-    const zoomFactor = state.zoomed ? 1.85 : 1;
     const lock = detector.renderOverlay(arCanvas, zoomFactor, spatialCtx);
 
-    // 3. Render 1st-Person Animated Photorealistic Weapon Viewmodel
+    // 4. Render 1st-Person Animated Photorealistic Weapon Viewmodel (Zero reflow, pre-baked shadows!)
     weaponView.render(now);
 
-    // 4. Crosshair & Trigger Lock State (showing exact matched player's username!)
+    // 5. Dirty-Checked Crosshair & Trigger Lock State (ZERO redundant DOM writes at 60 FPS!)
     const isLocked = Boolean(lock?.locked);
     const isHead = isLocked && lock.zone === 'HEAD';
-    const matchedName = lock?.target?.matchedPlayer?.name;
-    crosshair.classList.toggle('crosshair--locked', isLocked);
-    crosshair.classList.toggle('crosshair--headshot', isHead);
-    btnFire.classList.toggle('fire-trigger--locked', isLocked);
+    const matchedName = lock?.target?.matchedPlayer?.name || '';
+    const labelText = isLocked
+      ? matchedName
+        ? isHead
+          ? `${matchedName} · HEAD x2`
+          : matchedName
+        : isHead
+          ? 'HEADSHOT x2'
+          : 'TARGET LOCKED'
+      : '';
+    const lockSig = `${isLocked ? 1 : 0}|${isHead ? 1 : 0}|${labelText}`;
 
-    if (isLocked) {
-      if (matchedName) {
-        lockLabel.textContent = isHead ? `${matchedName} · HEAD x2` : matchedName;
+    if (lockSig !== state.lastLockSig) {
+      state.lastLockSig = lockSig;
+      crosshair.classList.toggle('crosshair--locked', isLocked);
+      crosshair.classList.toggle('crosshair--headshot', isHead);
+      btnFire.classList.toggle('fire-trigger--locked', isLocked);
+      if (isLocked) {
+        lockLabel.textContent = labelText;
+        lockLabel.hidden = false;
       } else {
-        lockLabel.textContent = isHead ? 'HEADSHOT x2' : 'TARGET LOCKED';
+        lockLabel.hidden = true;
       }
-      lockLabel.hidden = false;
-    } else {
-      lockLabel.hidden = true;
     }
 
-    // 5. Render Mini Tactical Radar + Scrolling Compass Ribbon
-    geo.renderMiniRadar(radarCanvas, rs.myId, me?.team, rs.matchMode, rs.players, rs.pings);
-    geo.renderCompassTape(compassTapeCanvas, rs.myId, me?.team, rs.matchMode, rs.players, rs.pings);
+    // 6. Render Mini Tactical Radar + Scrolling Compass Ribbon at ~25 FPS (40ms) to save GPU fillrate
+    if (now - state.lastRadarDrawAt >= 40) {
+      state.lastRadarDrawAt = now;
+      geo.renderMiniRadar(radarCanvas, rs.myId, me?.team, rs.matchMode, rs.players, rs.pings);
+      geo.renderCompassTape(compassTapeCanvas, rs.myId, me?.team, rs.matchMode, rs.players, rs.pings);
+    }
 
-    // 6. Bug-Free Smooth Timestamp Respawn Countdown Tick
+    // 7. Bug-Free Smooth Timestamp Respawn Countdown Tick
     if (state.respawnActive) {
       tickRespawnCountdown();
     }
@@ -952,11 +993,48 @@ function updateAmmoUI() {
 
   const totalPips = w.pips;
   const filledPips = state.reloading ? 0 : Math.ceil((current / w.maxAmmo) * totalPips);
-  ammoPipsEl.innerHTML = '';
+
+  // Build pip DOM elements ONLY once per weapon switch (zero DOM creation while firing!)
+  if (state.lastPipWeaponId !== state.weaponId || ammoPipsEl.children.length !== totalPips) {
+    state.lastPipWeaponId = state.weaponId;
+    ammoPipsEl.innerHTML = '';
+    const frag = document.createDocumentFragment();
+    for (let i = 0; i < totalPips; i++) {
+      const pip = document.createElement('span');
+      pip.className = 'ammo-pip';
+      frag.appendChild(pip);
+    }
+    ammoPipsEl.appendChild(frag);
+  }
+
   for (let i = 0; i < totalPips; i++) {
-    const pip = document.createElement('span');
-    pip.className = `ammo-pip${i >= filledPips ? ' ammo-pip--empty' : ''}${isLow && i < filledPips ? ' ammo-pip--low' : ''}`;
-    ammoPipsEl.appendChild(pip);
+    const pip = ammoPipsEl.children[i];
+    if (!pip) continue;
+    const isEmpty = i >= filledPips;
+    pip.classList.toggle('ammo-pip--empty', isEmpty);
+    pip.classList.toggle('ammo-pip--low', !isEmpty && isLow);
+  }
+}
+
+function startAutoFire() {
+  stopAutoFire();
+  fireWeapon();
+  const w = WEAPONS[state.weaponId];
+  if (w?.auto) {
+    state.autoFireId = setInterval(() => {
+      if (!state.inArena || state.myHp <= 0 || state.respawnActive || state.reloading) {
+        stopAutoFire();
+        return;
+      }
+      fireWeapon();
+    }, w.cooldownMs + 4);
+  }
+}
+
+function stopAutoFire() {
+  if (state.autoFireId) {
+    clearInterval(state.autoFireId);
+    state.autoFireId = null;
   }
 }
 
@@ -965,6 +1043,7 @@ function reloadWeapon() {
   const w = WEAPONS[state.weaponId];
   if (state.ammo[state.weaponId] >= w.maxAmmo) return;
 
+  stopAutoFire();
   state.reloading = true;
   audio.playReload();
   weaponView.triggerReload(w.reloadMs);
@@ -986,9 +1065,10 @@ function triggerCrosshairBloom() {
   clearTimeout(bloomTimeout);
   bloomTimeout = setTimeout(() => {
     crosshair.classList.remove('crosshair--bloom');
-  }, 115);
+  }, 105);
 }
 
+let muzzleTimeout = null;
 function fireWeapon() {
   if (!state.inArena || state.myHp <= 0 || state.respawnActive) return;
   audio.unlock();
@@ -1008,19 +1088,16 @@ function fireWeapon() {
   state.ammo[state.weaponId] -= 1;
   updateAmmoUI();
 
-  // Audio, weapon viewmodel recoil/flash/shells, haptic, bloom & screen kick
+  // Instant zero-reflow audio, 60fps weapon recoil/muzzle flash, haptic & crosshair bloom
   audio.playShot(w.id);
   weaponView.triggerShot();
   triggerCrosshairBloom();
   if (navigator.vibrate) {
-    navigator.vibrate(w.id === 'sniper' ? 55 : 22);
+    navigator.vibrate(w.id === 'sniper' ? 45 : 16);
   }
   muzzleFlash.classList.add('muzzle-flash--active');
-  setTimeout(() => muzzleFlash.classList.remove('muzzle-flash--active'), 65);
-
-  viewportStage.classList.remove('viewport-stage--recoil');
-  void viewportStage.offsetWidth;
-  viewportStage.classList.add('viewport-stage--recoil');
+  clearTimeout(muzzleTimeout);
+  muzzleTimeout = setTimeout(() => muzzleFlash.classList.remove('muzzle-flash--active'), 55);
 
   const lock = detector.lockState;
   if (!lock || !lock.locked) {
@@ -1173,10 +1250,16 @@ function pushKillFeed(text) {
 
 function renderTargetStrip() {
   const rs = state.roomState;
-  targetStripEl.innerHTML = '';
 
   // In Solo mode, show live AR Target Bot Shield + HP card so enemy HP bars are always visible
   if (rs.isSolo) {
+    const sig = detector.botEnabled
+      ? `solo|${detector.botState.hp}|${detector.botState.shield}`
+      : 'solo|off';
+    if (sig === state.lastTargetStripSig) return;
+    state.lastTargetStripSig = sig;
+    targetStripEl.innerHTML = '';
+
     if (!detector.botEnabled) return;
     const hpPct = Math.max(0, Math.min(100, (detector.botState.hp / 100) * 100));
     const shPct = Math.max(0, Math.min(100, (detector.botState.shield / 50) * 100));
@@ -1196,34 +1279,46 @@ function renderTargetStrip() {
     return;
   }
 
-  // In Multiplayer, render every other player's live Shield + HP bar card!
+  // In Multiplayer, dirty-check roster HP/Shield/Dist/Lock before rebuilding DOM
   const me = rs.players[rs.myId];
   const others = Object.values(rs.players).filter((p) => p.id !== rs.myId);
-
-  others.forEach((p) => {
+  const rows = others.map((p) => {
     const isAlly = rs.matchMode === 'tdm' && p.team === me?.team;
     const isDead = p.hp <= 0;
     const dist =
       geo.coords && p.gps
         ? formatDistanceThai(getDistanceMeters(geo.coords.lat, geo.coords.lng, p.gps.lat, p.gps.lng))
         : '';
-
-    const hpPct = Math.max(0, Math.min(100, (p.hp / MAX_HP) * 100));
-    const shPct = Math.max(0, Math.min(100, ((p.shield ?? 0) / MAX_SHIELD) * 100));
-
     const isLocked = state.manualTargetId === p.id;
     const canCalibrate = isLocked && geo.coords && p.gps && geo.hasCompass;
-
-    const btn = document.createElement('div');
-    btn.className = `roster-card${isAlly ? ' roster-card--ally' : ''}${
-      isLocked ? ' roster-card--locked' : ''
-    }${isDead ? ' roster-card--dead' : ''}`;
-
     const rightText = isDead
       ? `KIA ${Math.ceil((p.respawnRemainingMs || 0) / 1000)}s`
       : dist
         ? `${p.hp}HP · ${dist}`
         : `${p.hp} HP`;
+    return { p, isAlly, isDead, isLocked, canCalibrate, rightText };
+  });
+
+  const sig = rows
+    .map(
+      (r) =>
+        `${r.p.id}:${r.p.name}:${r.p.hp}:${r.p.shield ?? 0}:${r.rightText}:${r.isLocked ? 1 : 0}:${
+          r.canCalibrate ? 1 : 0
+        }`
+    )
+    .join('|');
+  if (sig === state.lastTargetStripSig) return;
+  state.lastTargetStripSig = sig;
+
+  targetStripEl.innerHTML = '';
+  rows.forEach(({ p, isAlly, isDead, isLocked, canCalibrate, rightText }) => {
+    const hpPct = Math.max(0, Math.min(100, (p.hp / MAX_HP) * 100));
+    const shPct = Math.max(0, Math.min(100, ((p.shield ?? 0) / MAX_SHIELD) * 100));
+
+    const btn = document.createElement('div');
+    btn.className = `roster-card${isAlly ? ' roster-card--ally' : ''}${
+      isLocked ? ' roster-card--locked' : ''
+    }${isDead ? ' roster-card--dead' : ''}`;
 
     btn.innerHTML = `
       <div class="roster-top">
@@ -1375,10 +1470,16 @@ function bindEvents() {
 
   btnFire.addEventListener('pointerdown', (e) => {
     e.preventDefault();
-    fireWeapon();
+    state.lastPointerFireAt = performance.now();
+    startAutoFire();
   });
+  btnFire.addEventListener('pointerup', stopAutoFire);
+  btnFire.addEventListener('pointercancel', stopAutoFire);
+  btnFire.addEventListener('pointerleave', stopAutoFire);
+  window.addEventListener('blur', stopAutoFire);
   btnFire.addEventListener('click', (e) => {
     e.preventDefault();
+    if (performance.now() - state.lastPointerFireAt < 250) return;
     fireWeapon();
   });
 
