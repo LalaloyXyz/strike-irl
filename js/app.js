@@ -1,7 +1,7 @@
 // REAL ARENA — Modern Tactical AR FPS Controller
 
-import { audio } from './audio.js';
-import { BodyDetector } from './ai-detector.js';
+import { audio } from './audio.js?v=2';
+import { BodyDetector } from './ai-detector.js?v=2';
 import {
   GeoTracker,
   formatDistanceThai,
@@ -9,8 +9,8 @@ import {
   getCardinal,
   getDistanceMeters,
   getRelativeAngle,
-} from './geo.js';
-import { ArenaNetwork, resolveShotTarget } from './network.js';
+} from './geo.js?v=2';
+import { ArenaNetwork, resolveShotTarget } from './network.js?v=2';
 
 const WEAPONS = {
   rifle: {
@@ -237,6 +237,8 @@ function syncFullscreenUI() {
   });
 
   btnFullscreen?.classList.toggle('icon-btn--active', active);
+  const hudFsLabel = btnFullscreen?.querySelector('.fs-mini-label');
+  if (hudFsLabel) hudFsLabel.textContent = active ? 'EXIT' : 'FULL';
   btnLobbyFullscreen?.classList.toggle('fs-pill-btn--active', active);
   const lobbyLabel = btnLobbyFullscreen?.querySelector('span');
   if (lobbyLabel) lobbyLabel.textContent = active ? 'ออกเต็มจอ' : 'เต็มจอ';
