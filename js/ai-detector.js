@@ -2,7 +2,7 @@
 // Interleaved COCO-SSD (lite_mobilenet_v2) + MoveNet MultiPose (never runs both in same frame!)
 // + WebGL Shader Pre-Warm + Adaptive Frame Scheduler + Bearing & Distance Spatial Fusion
 
-import { formatDistanceThai, getBearingDegrees, getDistanceMeters, getRelativeAngle } from './geo.js?v=8';
+import { formatDistanceThai, getBearingDegrees, getDistanceMeters, getRelativeAngle } from './geo.js?v=9';
 
 const SKELETON_EDGES = [
   ['left_shoulder', 'right_shoulder'],
@@ -40,7 +40,7 @@ export class BodyDetector {
 
     // Compact 320px offscreen canvas matching COCO/MoveNet native input (2.6x less GPU upload!)
     this._inferCanvas = document.createElement('canvas');
-    this._inferCtx = this._inferCanvas.getContext('2d', { alpha: false, desynchronized: true });
+    this._inferCtx = this._inferCanvas.getContext('2d');
 
     // Persistent tracked targets with separate AI target boxes & 60 FPS interpolated display boxes
     this._nextTrackId = 1;
@@ -75,11 +75,6 @@ export class BodyDetector {
       if (window.tf) {
         try {
           await window.tf.setBackend('webgl');
-          // Tune TF.js WebGL flags for low-latency mobile frames
-          if (window.tf.env) {
-            window.tf.env().set('WEBGL_PACK', true);
-            window.tf.env().set('WEBGL_FORCE_F16_TEXTURES', true);
-          }
         } catch {
           await window.tf.setBackend('cpu');
         }

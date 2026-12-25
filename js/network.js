@@ -1,7 +1,7 @@
 // Serverless WebRTC P2P Multiplayer via PeerJS
 // Authoritative Host-Star Topology + Shield/Armor + Bug-Free Timestamp Respawn Sync
 
-import { getBearingDegrees, getDistanceMeters, getRelativeAngle } from './geo.js?v=8';
+import { getBearingDegrees, getDistanceMeters, getRelativeAngle } from './geo.js?v=9';
 
 const PEER_PREFIX = 'realarena-v1-';
 const ROOM_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';

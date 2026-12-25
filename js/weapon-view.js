@@ -41,7 +41,7 @@ const WEAPON_ASSETS = {
 export class WeaponViewmodel {
   constructor(canvas) {
     this.canvas = canvas;
-    this.ctx = canvas ? canvas.getContext('2d', { alpha: true, desynchronized: true }) : null;
+    this.ctx = canvas ? canvas.getContext('2d') : null;
 
     this.weaponId = 'rifle';
     this.ammo = 30;

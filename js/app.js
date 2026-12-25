@@ -1,8 +1,8 @@
 // REAL ARENA v3 — Next-Gen Tactical AR FPS Controller
 // Features: 1st-Person Weapon Viewmodel, Dual Shield+HP, All-Player HP Bars, Bug-Free Timestamp Respawn
 
-import { audio } from './audio.js?v=8';
-import { BodyDetector } from './ai-detector.js?v=8';
+import { audio } from './audio.js?v=9';
+import { BodyDetector } from './ai-detector.js?v=9';
 import {
   GeoTracker,
   formatDistanceThai,
@@ -10,9 +10,9 @@ import {
   getCardinal,
   getDistanceMeters,
   getRelativeAngle,
-} from './geo.js?v=8';
-import { ArenaNetwork, MAX_HP, MAX_SHIELD, RESPAWN_DURATION_MS, resolveShotTarget } from './network.js?v=8';
-import { WeaponViewmodel } from './weapon-view.js?v=8';
+} from './geo.js?v=9';
+import { ArenaNetwork, MAX_HP, MAX_SHIELD, RESPAWN_DURATION_MS, resolveShotTarget } from './network.js?v=9';
+import { WeaponViewmodel } from './weapon-view.js?v=9';
 
 const WEAPONS = {
   rifle: {
@@ -752,25 +752,62 @@ async function startCamera(facing = 'environment') {
   }
 
   try {
-    let stream;
-    try {
-      // Request crisp 60fps mobile-friendly resolution (half GPU texture overhead of 1080p/4K!)
-      stream = await navigator.mediaDevices.getUserMedia({
+    let stream = null;
+    const attempts = [
+      {
         audio: false,
         video: {
           facingMode: { ideal: facing },
-          width: { ideal: 960, max: 1280 },
-          height: { ideal: 540, max: 720 },
-          frameRate: { ideal: 60, min: 30 },
+          width: { ideal: 960 },
+          height: { ideal: 540 },
         },
-      });
-    } catch {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: true });
+      },
+      {
+        audio: false,
+        video: {
+          facingMode: { ideal: facing },
+        },
+      },
+      {
+        audio: false,
+        video: true,
+      },
+    ];
+
+    let lastErr = null;
+    for (const constraints of attempts) {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia(constraints);
+        if (stream && stream.getVideoTracks().length > 0) break;
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+
+    if (!stream) {
+      throw lastErr || new Error('Camera unavailable');
     }
 
     state.stream = stream;
+    cameraVideo.muted = true;
+    cameraVideo.playsInline = true;
+    cameraVideo.setAttribute('playsinline', '');
+    cameraVideo.setAttribute('muted', '');
     cameraVideo.srcObject = stream;
     cameraVideo.classList.toggle('mirrored', facing === 'user');
+
+    // Wait briefly for metadata if needed so videoWidth/Height and decoder frame are active
+    if (cameraVideo.readyState < 1) {
+      await new Promise((resolve) => {
+        const done = () => {
+          cameraVideo.removeEventListener('loadedmetadata', done);
+          resolve();
+        };
+        cameraVideo.addEventListener('loadedmetadata', done, { once: true });
+        setTimeout(done, 1500);
+      });
+    }
+
     await cameraVideo.play().catch(() => {});
 
     const track = stream.getVideoTracks()[0];
