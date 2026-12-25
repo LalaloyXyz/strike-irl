@@ -1,8 +1,8 @@
 // REAL ARENA v3 — Next-Gen Tactical AR FPS Controller
 // Features: 1st-Person Weapon Viewmodel, Dual Shield+HP, All-Player HP Bars, Bug-Free Timestamp Respawn
 
-import { audio } from './audio.js?v=6';
-import { BodyDetector } from './ai-detector.js?v=6';
+import { audio } from './audio.js?v=7';
+import { BodyDetector } from './ai-detector.js?v=7';
 import {
   GeoTracker,
   formatDistanceThai,
@@ -10,9 +10,9 @@ import {
   getCardinal,
   getDistanceMeters,
   getRelativeAngle,
-} from './geo.js?v=6';
-import { ArenaNetwork, MAX_HP, MAX_SHIELD, RESPAWN_DURATION_MS, resolveShotTarget } from './network.js?v=6';
-import { WeaponViewmodel } from './weapon-view.js?v=6';
+} from './geo.js?v=7';
+import { ArenaNetwork, MAX_HP, MAX_SHIELD, RESPAWN_DURATION_MS, resolveShotTarget } from './network.js?v=7';
+import { WeaponViewmodel } from './weapon-view.js?v=7';
 
 const WEAPONS = {
   rifle: {
@@ -299,7 +299,7 @@ const geo = new GeoTracker({
   onGpsUpdate: (coords) => {
     myCoordsText.textContent = `GPS ${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)} (±${coords.accuracy}m)`;
     const now = Date.now();
-    if ((state.inArena || state.inWaiting) && now - state.lastGpsBroadcastAt > 450) {
+    if ((state.inArena || state.inWaiting) && now - state.lastGpsBroadcastAt > 250) {
       state.lastGpsBroadcastAt = now;
       network.sendGps(coords, geo.heading);
     }
@@ -1211,10 +1211,12 @@ function renderTargetStrip() {
     const hpPct = Math.max(0, Math.min(100, (p.hp / MAX_HP) * 100));
     const shPct = Math.max(0, Math.min(100, ((p.shield ?? 0) / MAX_SHIELD) * 100));
 
-    const btn = document.createElement('button');
-    btn.type = 'button';
+    const isLocked = state.manualTargetId === p.id;
+    const canCalibrate = isLocked && geo.coords && p.gps && geo.hasCompass;
+
+    const btn = document.createElement('div');
     btn.className = `roster-card${isAlly ? ' roster-card--ally' : ''}${
-      state.manualTargetId === p.id ? ' roster-card--locked' : ''
+      isLocked ? ' roster-card--locked' : ''
     }${isDead ? ' roster-card--dead' : ''}`;
 
     const rightText = isDead
@@ -1232,9 +1234,20 @@ function renderTargetStrip() {
         <div class="mini-shield-track"><div class="mini-shield-fill" style="width:${shPct}%"></div></div>
         <div class="mini-hp-track"><div class="mini-hp-fill" style="width:${hpPct}%"></div></div>
       </div>
+      ${canCalibrate ? '<button type="button" class="roster-align-btn">เล็งใส่คนนี้แล้วกดเทียบทิศ</button>' : ''}
     `;
 
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', (e) => {
+      if (e.target.closest('.roster-align-btn')) {
+        e.stopPropagation();
+        if (geo.coords && p.gps) {
+          const trueBearing = getBearingDegrees(geo.coords.lat, geo.coords.lng, p.gps.lat, p.gps.lng);
+          geo.calibrateToBearing(trueBearing);
+          audio.playPing();
+          pushKillFeed(`เทียบทิศเข็มทิศตรงกับ ${p.name} แล้ว`);
+        }
+        return;
+      }
       if (isAlly) return;
       state.manualTargetId = state.manualTargetId === p.id ? null : p.id;
       renderTargetStrip();

@@ -1,4 +1,5 @@
-// Real-World GPS, Compass Heading, Tactical Mini-Radar & Expandable Leaflet Map
+// Real-World GPS (Accuracy-Weighted Kalman Filter), 3D Tilt-Compensated Compass,
+// Tactical Mini-Radar, Scrolling Compass Tape & Expandable Leaflet Map
 
 const EARTH_RADIUS_M = 6371000;
 
@@ -31,8 +32,7 @@ export function getBearingDegrees(lat1, lng1, lat2, lng2) {
 }
 
 export function getRelativeAngle(targetBearing, myHeading) {
-  let diff = ((targetBearing - myHeading + 540) % 360) - 180;
-  return diff;
+  return ((targetBearing - myHeading + 540) % 360) - 180;
 }
 
 export function formatDistanceThai(meters) {
@@ -46,6 +46,92 @@ export function getCardinal(deg) {
   return dirs[Math.round(((deg % 360) / 45)) % 8];
 }
 
+// Compute TRUE magnetic/geographic heading of the REAR CAMERA optical axis (-Z in device coords)
+// using full 3D Z-X'-Y'' rotation matrix so holding the phone upright never suffers gimbal lock!
+function computeCameraCompassHeading(alphaDeg, betaDeg, gammaDeg) {
+  const a = toRad(alphaDeg);
+  const b = toRad(betaDeg);
+  const g = toRad(gammaDeg);
+
+  const cA = Math.cos(a), sA = Math.sin(a);
+  const cB = Math.cos(b), sB = Math.sin(b);
+  const cG = Math.cos(g), sG = Math.sin(g);
+
+  // World-space vector of device rear-camera look axis (0, 0, -1):
+  // R = Rz(a) * Rx(b) * Ry(g); column 3 is +Z_device, so rear camera is -column3
+  const vx = -(cA * sG + sA * sB * cG); // East component
+  const vy = -(sA * sG - cA * sB * cG); // North component
+
+  // If phone is nearly flat looking straight down/up, fall back to device +Y (top edge)
+  if (Math.hypot(vx, vy) < 0.15) {
+    const ty = cA * cB;
+    const tx = -sA * cB;
+    return (toDeg(Math.atan2(tx, ty)) + 360) % 360;
+  }
+
+  return (toDeg(Math.atan2(vx, vy)) + 360) % 360;
+}
+
+// Lightweight 2D Accuracy-Weighted Kalman Filter for Mobile GPS (rejects noisy Wi-Fi/cell jumps)
+class GpsKalmanFilter {
+  constructor() {
+    this.reset();
+  }
+
+  reset() {
+    this.lat = null;
+    this.lng = null;
+    this.variance = -1; // meters^2
+    this.timestamp = 0;
+  }
+
+  process(lat, lng, accuracyMeters, timestampMs) {
+    const acc = Math.max(3, Math.min(120, Number(accuracyMeters) || 18));
+
+    // First fix initializes filter
+    if (this.variance < 0 || this.lat === null) {
+      this.lat = lat;
+      this.lng = lng;
+      this.variance = acc * acc;
+      this.timestamp = timestampMs;
+      return { lat: this.lat, lng: this.lng, accuracy: Math.round(acc) };
+    }
+
+    const dtSec = Math.max(0.1, (timestampMs - this.timestamp) / 1000);
+
+    // Reject wild sudden cell-tower spikes (>45m accuracy) when we already have a tight GPS lock (<18m)
+    const currentSigma = Math.sqrt(this.variance);
+    if (acc > 45 && currentSigma < 18 && dtSec < 9) {
+      return { lat: this.lat, lng: this.lng, accuracy: Math.round(currentSigma) };
+    }
+
+    // Reject impossible teleport (>22 m/s sprint speed unless stale >10s)
+    const jumpDist = getDistanceMeters(this.lat, this.lng, lat, lng);
+    if (jumpDist > Math.max(35, dtSec * 22) && acc > 15 && dtSec < 10) {
+      return { lat: this.lat, lng: this.lng, accuracy: Math.round(currentSigma) };
+    }
+
+    // Process noise Q: walking/running speed ~3.8 m/s
+    const Q = 3.8;
+    this.variance += dtSec * Q * Q;
+
+    // Kalman gain K = P / (P + R)
+    const R = acc * acc;
+    const K = this.variance / (this.variance + R);
+
+    this.lat += K * (lat - this.lat);
+    this.lng += K * (lng - this.lng);
+    this.variance = (1 - K) * this.variance;
+    this.timestamp = timestampMs;
+
+    return {
+      lat: this.lat,
+      lng: this.lng,
+      accuracy: Math.max(3, Math.round(Math.sqrt(this.variance))),
+    };
+  }
+}
+
 export class GeoTracker {
   constructor({ onGpsUpdate, onHeadingUpdate, onStatusChange }) {
     this.onGpsUpdate = onGpsUpdate;
@@ -53,12 +139,18 @@ export class GeoTracker {
     this.onStatusChange = onStatusChange;
 
     this.watchId = null;
-    this.coords = null; // { lat, lng, accuracy, updatedAt }
-    this.heading = 0; // degrees 0..360
+    this.kalman = new GpsKalmanFilter();
+    this.coords = null; // { lat, lng, accuracy, rawAccuracy, updatedAt }
+    this.rawHeading = 0; // uncalibrated sensor heading 0..360
+    this.headingOffset = 0; // user calibration offset in degrees
+    this.heading = 0; // calibrated heading 0..360
     this.hasCompass = false;
-    this.radarRangeMeters = 50; // 25 | 50 | 150 | 500
+    this._receivedAbsolute = false;
+
+    this.radarRangeMeters = 50;
     this._ranges = [25, 50, 150, 500];
-    this._orientationHandler = null;
+    this._absHandler = null;
+    this._relHandler = null;
 
     // Leaflet map references
     this.map = null;
@@ -81,12 +173,23 @@ export class GeoTracker {
 
     this.watchId = navigator.geolocation.watchPosition(
       (pos) => {
+        const now = pos.timestamp || Date.now();
+        const rawAcc = Math.round(pos.coords.accuracy || 0);
+        const filtered = this.kalman.process(
+          pos.coords.latitude,
+          pos.coords.longitude,
+          pos.coords.accuracy,
+          now
+        );
+
         this.coords = {
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
-          accuracy: Math.round(pos.coords.accuracy || 0),
+          lat: filtered.lat,
+          lng: filtered.lng,
+          accuracy: filtered.accuracy,
+          rawAccuracy: rawAcc,
           updatedAt: Date.now(),
         };
+
         this.onStatusChange?.('ok', `GPS ±${this.coords.accuracy}m`);
         this.onGpsUpdate?.(this.coords);
       },
@@ -101,7 +204,7 @@ export class GeoTracker {
       },
       {
         enableHighAccuracy: true,
-        maximumAge: 1000,
+        maximumAge: 500,
         timeout: 12000,
       }
     );
@@ -112,6 +215,40 @@ export class GeoTracker {
       typeof DeviceOrientationEvent !== 'undefined' &&
       typeof DeviceOrientationEvent.requestPermission === 'function'
     );
+  }
+
+  // Calibrate compass instantly when pointing phone directly at a friend with known GPS!
+  calibrateToBearing(trueBearingDeg) {
+    if (!this.hasCompass || typeof trueBearingDeg !== 'number') return false;
+    const diff = getRelativeAngle(trueBearingDeg, this.rawHeading);
+    this.headingOffset = (diff + 360) % 360;
+    this.heading = (this.rawHeading + this.headingOffset) % 360;
+    this.onHeadingUpdate?.(this.heading);
+    return true;
+  }
+
+  resetCompassCalibration() {
+    this.headingOffset = 0;
+    this.heading = this.rawHeading;
+    this.onHeadingUpdate?.(this.heading);
+  }
+
+  _ingestHeading(sensorDeg) {
+    if (sensorDeg == null || Number.isNaN(sensorDeg)) return;
+    const norm = ((sensorDeg % 360) + 360) % 360;
+
+    if (!this.hasCompass) {
+      this.rawHeading = norm;
+      this.hasCompass = true;
+    } else {
+      const delta = ((norm - this.rawHeading + 540) % 360) - 180;
+      // Adaptive smoothing: faster response on intentional turns, smooth on hand micro-tremor
+      const alpha = Math.abs(delta) > 12 ? 0.42 : 0.22;
+      this.rawHeading = (this.rawHeading + delta * alpha + 360) % 360;
+    }
+
+    this.heading = (this.rawHeading + this.headingOffset + 360) % 360;
+    this.onHeadingUpdate?.(this.heading);
   }
 
   async startCompass(fromUserGesture = false) {
@@ -127,43 +264,52 @@ export class GeoTracker {
       }
     }
 
-    if (this._orientationHandler) {
-      window.removeEventListener('deviceorientationabsolute', this._orientationHandler, true);
-      window.removeEventListener('deviceorientation', this._orientationHandler, true);
-    }
+    this._detachCompass();
+    this._receivedAbsolute = false;
 
-    this._orientationHandler = (event) => {
-      let rawHeading = null;
-      if (typeof event.webkitCompassHeading === 'number' && !Number.isNaN(event.webkitCompassHeading)) {
-        rawHeading = event.webkitCompassHeading;
-      } else if (typeof event.alpha === 'number' && event.alpha !== null) {
-        // Android / standard compass heading
-        rawHeading = (360 - event.alpha) % 360;
-      }
-      if (rawHeading === null) return;
-
-      // Adjust for landscape orientation
-      const screenAngle =
-        (window.screen?.orientation && typeof window.screen.orientation.angle === 'number'
-          ? window.screen.orientation.angle
-          : window.orientation || 0);
-      const adjusted = (rawHeading + screenAngle + 360) % 360;
-
-      // Smooth angular interpolation to reduce jitter
-      if (!this.hasCompass) {
-        this.heading = adjusted;
-        this.hasCompass = true;
-      } else {
-        const delta = ((adjusted - this.heading + 540) % 360) - 180;
-        this.heading = (this.heading + delta * 0.25 + 360) % 360;
-      }
-
-      this.onHeadingUpdate?.(this.heading);
+    // 1. Prefer true-North deviceorientationabsolute (Android Chrome / standard)
+    this._absHandler = (event) => {
+      if (typeof event.alpha !== 'number' || event.alpha === null) return;
+      this._receivedAbsolute = true;
+      const beta = typeof event.beta === 'number' ? event.beta : 90;
+      const gamma = typeof event.gamma === 'number' ? event.gamma : 0;
+      const h = computeCameraCompassHeading(event.alpha, beta, gamma);
+      this._ingestHeading(h);
     };
 
-    window.addEventListener('deviceorientationabsolute', this._orientationHandler, true);
-    window.addEventListener('deviceorientation', this._orientationHandler, true);
+    // 2. Fallback / iOS Safari webkitCompassHeading (already tilt-compensated by iOS!)
+    this._relHandler = (event) => {
+      if (typeof event.webkitCompassHeading === 'number' && !Number.isNaN(event.webkitCompassHeading)) {
+        const screenAngle =
+          window.screen?.orientation && typeof window.screen.orientation.angle === 'number'
+            ? window.screen.orientation.angle
+            : window.orientation || 0;
+        this._ingestHeading((event.webkitCompassHeading + screenAngle + 360) % 360);
+        return;
+      }
+      // On Android, ignore non-absolute deviceorientation once absolute true-North events arrive!
+      if (this._receivedAbsolute) return;
+      if (event.absolute === true && typeof event.alpha === 'number') {
+        const beta = typeof event.beta === 'number' ? event.beta : 90;
+        const gamma = typeof event.gamma === 'number' ? event.gamma : 0;
+        this._ingestHeading(computeCameraCompassHeading(event.alpha, beta, gamma));
+      }
+    };
+
+    window.addEventListener('deviceorientationabsolute', this._absHandler, true);
+    window.addEventListener('deviceorientation', this._relHandler, true);
     return true;
+  }
+
+  _detachCompass() {
+    if (this._absHandler) {
+      window.removeEventListener('deviceorientationabsolute', this._absHandler, true);
+      this._absHandler = null;
+    }
+    if (this._relHandler) {
+      window.removeEventListener('deviceorientation', this._relHandler, true);
+      this._relHandler = null;
+    }
   }
 
   stop() {
@@ -171,11 +317,7 @@ export class GeoTracker {
       navigator.geolocation.clearWatch(this.watchId);
       this.watchId = null;
     }
-    if (this._orientationHandler) {
-      window.removeEventListener('deviceorientationabsolute', this._orientationHandler, true);
-      window.removeEventListener('deviceorientation', this._orientationHandler, true);
-      this._orientationHandler = null;
-    }
+    this._detachCompass();
   }
 
   cycleRadarRange() {
@@ -195,28 +337,20 @@ export class GeoTracker {
 
     ctx.clearRect(0, 0, w, h);
 
-    // Subtle radar rings
-    ctx.strokeStyle = 'rgba(241, 245, 242, 0.16)';
+    // Subtle monochrome concentric rings
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
     ctx.lineWidth = 1;
-    [0.35, 0.7, 1].forEach((frac) => {
+    [0.45, 0.92].forEach((frac) => {
       ctx.beginPath();
       ctx.arc(cx, cy, radius * frac, 0, Math.PI * 2);
       ctx.stroke();
     });
 
-    // Cross lines
-    ctx.beginPath();
-    ctx.moveTo(cx, cy - radius);
-    ctx.lineTo(cx, cy + radius);
-    ctx.moveTo(cx - radius, cy);
-    ctx.lineTo(cx + radius, cy);
-    ctx.stroke();
-
-    // Forward Vision Cone (60° FOV pointing up)
-    ctx.fillStyle = 'rgba(245, 158, 11, 0.14)';
+    // Forward Vision Cone (64° FOV)
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.09)';
     ctx.beginPath();
     ctx.moveTo(cx, cy);
-    ctx.arc(cx, cy, radius, -Math.PI / 2 - toRad(30), -Math.PI / 2 + toRad(30));
+    ctx.arc(cx, cy, radius, -Math.PI / 2 - toRad(32), -Math.PI / 2 + toRad(32));
     ctx.closePath();
     ctx.fill();
 
@@ -224,17 +358,15 @@ export class GeoTracker {
     const northAngle = toRad(-this.heading) - Math.PI / 2;
     const nx = cx + Math.cos(northAngle) * (radius - 9);
     const ny = cy + Math.sin(northAngle) * (radius - 9);
-    ctx.fillStyle = '#f59e0b';
-    ctx.font = 'bold 11px "JetBrains Mono", monospace';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+    ctx.font = '600 10px "JetBrains Mono", monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('N', nx, ny);
 
-    // Draw pings and players relative to our GPS + heading
     if (this.coords) {
-      // Tactical pings
       pings.forEach((ping) => {
-        if (!ping.lat || !ping.lng) return;
+        if (ping.lat == null || ping.lng == null) return;
         const dist = getDistanceMeters(this.coords.lat, this.coords.lng, ping.lat, ping.lng);
         const bearing = getBearingDegrees(this.coords.lat, this.coords.lng, ping.lat, ping.lng);
         const relRad = toRad(getRelativeAngle(bearing, this.heading)) - Math.PI / 2;
@@ -243,13 +375,12 @@ export class GeoTracker {
         const py = cy + Math.sin(relRad) * r;
 
         ctx.strokeStyle = '#38bdf8';
-        ctx.lineWidth = 2;
+        ctx.lineWidth = 1.8;
         ctx.beginPath();
-        ctx.arc(px, py, 6, 0, Math.PI * 2);
+        ctx.arc(px, py, 5.5, 0, Math.PI * 2);
         ctx.stroke();
       });
 
-      // Other players
       Object.values(players).forEach((p) => {
         if (p.id === myId || !p.gps || p.gps.lat == null) return;
         const dist = getDistanceMeters(this.coords.lat, this.coords.lng, p.gps.lat, p.gps.lng);
@@ -261,7 +392,7 @@ export class GeoTracker {
         const py = cy + Math.sin(relRad) * r;
 
         const isAlly = matchMode === 'tdm' && p.team === myTeam;
-        ctx.fillStyle = p.hp <= 0 ? '#64748b' : isAlly ? '#10b981' : '#ef4444';
+        ctx.fillStyle = p.hp <= 0 ? '#71717a' : isAlly ? '#22c55e' : '#ff4655';
         ctx.beginPath();
         ctx.arc(px, py, clamped ? 4 : 5, 0, Math.PI * 2);
         ctx.fill();
@@ -274,23 +405,11 @@ export class GeoTracker {
       });
     }
 
-    // Rotating subtle radar sweep beam
-    const sweepAngle = ((performance.now() / 2600) % 1) * Math.PI * 2 - Math.PI / 2;
-    ctx.strokeStyle = 'rgba(16, 185, 129, 0.32)';
-    ctx.lineWidth = 1.5;
+    // Subtle self dot
+    ctx.fillStyle = '#fafafa';
     ctx.beginPath();
-    ctx.moveTo(cx, cy);
-    ctx.lineTo(cx + Math.cos(sweepAngle) * radius, cy + Math.sin(sweepAngle) * radius);
-    ctx.stroke();
-
-    // Self center blip
-    ctx.fillStyle = '#10b981';
-    ctx.beginPath();
-    ctx.arc(cx, cy, 4.5, 0, Math.PI * 2);
+    ctx.arc(cx, cy, 4, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
   }
 
   renderCompassTape(canvas, myId, myTeam, matchMode, players, pings = []) {
@@ -301,7 +420,7 @@ export class GeoTracker {
     ctx.clearRect(0, 0, w, h);
 
     const center = w / 2;
-    const pxPerDeg = w / 120; // 120-degree horizontal window
+    const pxPerDeg = w / 120;
     const heading = this.heading;
 
     const labels = {
@@ -318,32 +437,30 @@ export class GeoTracker {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
-    // Draw degree ticks every 15 degrees
     for (let deg = 0; deg < 360; deg += 15) {
       const rel = getRelativeAngle(deg, heading);
       if (Math.abs(rel) > 65) continue;
       const x = center + rel * pxPerDeg;
       const isMajor = deg % 45 === 0;
 
-      ctx.strokeStyle = isMajor ? 'rgba(242, 246, 244, 0.7)' : 'rgba(242, 246, 244, 0.25)';
-      ctx.lineWidth = isMajor ? 1.5 : 1;
+      ctx.strokeStyle = isMajor ? 'rgba(255, 255, 255, 0.55)' : 'rgba(255, 255, 255, 0.18)';
+      ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo(x, 4);
-      ctx.lineTo(x, isMajor ? 11 : 8);
+      ctx.moveTo(x, 3);
+      ctx.lineTo(x, isMajor ? 9 : 6);
       ctx.stroke();
 
       if (labels[deg]) {
-        ctx.fillStyle = deg === 0 ? '#f59e0b' : 'rgba(242, 246, 244, 0.88)';
-        ctx.font = deg === 0 ? 'bold 11px "JetBrains Mono", monospace' : '600 10px "JetBrains Mono", monospace';
-        ctx.fillText(labels[deg], x, 20);
+        ctx.fillStyle = deg === 0 ? '#fafafa' : 'rgba(255, 255, 255, 0.72)';
+        ctx.font = deg === 0 ? '600 10.5px "JetBrains Mono", monospace' : '500 9.5px "JetBrains Mono", monospace';
+        ctx.fillText(labels[deg], x, 17);
       } else if (deg % 30 === 0) {
-        ctx.fillStyle = 'rgba(152, 166, 179, 0.65)';
-        ctx.font = '500 9px "JetBrains Mono", monospace';
-        ctx.fillText(String(deg), x, 20);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+        ctx.font = '500 8.5px "JetBrains Mono", monospace';
+        ctx.fillText(String(deg), x, 17);
       }
     }
 
-    // Plot enemy & rally ping bearing diamonds along the compass ribbon
     if (this.coords) {
       pings.forEach((ping) => {
         if (ping.lat == null || ping.lng == null) return;
@@ -353,7 +470,7 @@ export class GeoTracker {
         const x = center + clamped * pxPerDeg;
         ctx.fillStyle = '#38bdf8';
         ctx.beginPath();
-        ctx.arc(x, 12, 3.5, 0, Math.PI * 2);
+        ctx.arc(x, 10, 3, 0, Math.PI * 2);
         ctx.fill();
       });
 
@@ -365,13 +482,9 @@ export class GeoTracker {
         const x = center + clamped * pxPerDeg;
         const isAlly = matchMode === 'tdm' && p.team === myTeam;
 
-        ctx.fillStyle = isAlly ? '#10b981' : '#ef4444';
+        ctx.fillStyle = isAlly ? '#22c55e' : '#ff4655';
         ctx.beginPath();
-        ctx.moveTo(x, 7);
-        ctx.lineTo(x + 4.5, 12);
-        ctx.lineTo(x, 17);
-        ctx.lineTo(x - 4.5, 12);
-        ctx.closePath();
+        ctx.arc(x, 10, 3.5, 0, Math.PI * 2);
         ctx.fill();
       });
     }
@@ -455,7 +568,6 @@ export class GeoTracker {
       }
     });
 
-    // Remove disconnected markers
     for (const [id, marker] of this.markers.entries()) {
       if (!activeIds.has(id)) {
         this.map.removeLayer(marker);
@@ -463,7 +575,6 @@ export class GeoTracker {
       }
     }
 
-    // Rebuild rally pings
     this.pingMarkers.forEach((pm) => this.map.removeLayer(pm));
     this.pingMarkers = [];
     pings.forEach((ping) => {

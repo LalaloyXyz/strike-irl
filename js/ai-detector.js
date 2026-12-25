@@ -1,8 +1,7 @@
-// Real-Time AI Human Body & Head Detection + Real-World Spatial AR Player Nameplates
-// Combines MoveNet MultiPose (or COCO-SSD fallback) with GPS + Compass camera projection
-// to snap each friend's exact username, distance, Shield & HP bar directly above their head!
+// Dual-Model AI Human Body & Head Detection + Temporal Anti-Flicker Tracker
+// + Bearing & Apparent-Body-Height Distance Fusion for Accurate Player Matching!
 
-import { formatDistanceThai, getBearingDegrees, getDistanceMeters, getRelativeAngle } from './geo.js?v=6';
+import { formatDistanceThai, getBearingDegrees, getDistanceMeters, getRelativeAngle } from './geo.js?v=7';
 
 const SKELETON_EDGES = [
   ['left_shoulder', 'right_shoulder'],
@@ -19,18 +18,31 @@ const SKELETON_EDGES = [
   ['right_knee', 'right_ankle'],
 ];
 
-const BASE_CAMERA_HFOV_DEG = 64; // Typical mobile rear camera horizontal FOV
+const BASE_CAMERA_HFOV_DEG = 64;
+const BASE_CAMERA_VFOV_DEG = 58;
+const AVG_HUMAN_HEIGHT_M = 1.68;
+const TRACK_GRACE_MS = 320; // keep smooth track alive across brief motion blur
 
 export class BodyDetector {
   constructor({ onStatus }) {
     this.onStatus = onStatus;
-    this.mode = 'none'; // 'movenet' | 'cocossd' | 'none'
-    this.detector = null;
+    this.cocoModel = null;
+    this.poseModel = null;
     this.loading = false;
     this.ready = false;
     this.busy = false;
+    this.frameCounter = 0;
 
-    this.targets = []; // { headBox, bodyBox, kpMap, score, isBot, matchedPlayer, matchedDistance, isAlly }
+    // Offscreen inference canvas to keep inference snappy even on 4K mobile cameras
+    this._inferCanvas = document.createElement('canvas');
+    this._inferCtx = this._inferCanvas.getContext('2d', { willReadFrequently: false });
+
+    // Temporal tracked human targets (persistent trackId, EMA smoothed boxes, sticky matchedPlayerId)
+    this._nextTrackId = 1;
+    this._tracks = []; // { trackId, bodyBox, headBox, kpMap, score, lastSeenAt, stickyPlayerId }
+
+    // Public rendered target list (tracks + optional Solo AR Bot)
+    this.targets = [];
     this.lockState = { locked: false, zone: null, target: null };
 
     // Optional Solo Training AR Bot
@@ -40,7 +52,6 @@ export class BodyDetector {
       y: 0.48,
       vx: 0.09,
       vy: 0.035,
-      scale: 1,
       hp: 100,
       shield: 50,
       flashUntil: 0,
@@ -51,7 +62,7 @@ export class BodyDetector {
   async init() {
     if (this.loading || this.ready) return;
     this.loading = true;
-    this.onStatus?.('กำลังโหลด AI ตรวจจับร่างกาย…', false);
+    this.onStatus?.('กำลังโหลด AI…', false);
 
     try {
       if (window.tf) {
@@ -63,39 +74,48 @@ export class BodyDetector {
         await window.tf.ready();
       }
 
+      // 1. Load COCO-SSD (full mobilenet_v2 for high-accuracy person detection at range/partial/sideways!)
+      if (window.cocoSsd) {
+        try {
+          this.cocoModel = await window.cocoSsd.load({ base: 'mobilenet_v2' });
+        } catch {
+          try {
+            this.cocoModel = await window.cocoSsd.load({ base: 'lite_mobilenet_v2' });
+          } catch (err) {
+            console.warn('COCO-SSD failed to load:', err);
+          }
+        }
+      }
+
+      if (this.cocoModel) {
+        this.ready = true;
+        this.onStatus?.('AI พร้อม', true);
+      }
+
+      // 2. Also load MoveNet MultiPose Lightning in parallel/background for exact head/keypoint refinement!
       if (window.poseDetection && window.poseDetection.SupportedModels) {
         try {
-          this.detector = await window.poseDetection.createDetector(
+          this.poseModel = await window.poseDetection.createDetector(
             window.poseDetection.SupportedModels.MoveNet,
             {
               modelType: window.poseDetection.movenet.modelType.MULTIPOSE_LIGHTNING,
               enableSmoothing: true,
-              minPoseScore: 0.22,
+              minPoseScore: 0.2,
             }
           );
-          this.mode = 'movenet';
           this.ready = true;
-          this.loading = false;
-          this.onStatus?.('AI จับร่างกายพร้อม (MoveNet)', true);
-          return;
+          this.onStatus?.(this.cocoModel ? 'AI Dual พร้อม' : 'AI พร้อม', true);
         } catch (err) {
-          console.warn('MoveNet unavailable, falling back to COCO-SSD:', err);
+          console.warn('MoveNet unavailable:', err);
         }
       }
 
-      if (window.cocoSsd) {
-        this.detector = await window.cocoSsd.load({ base: 'lite_mobilenet_v2' });
-        this.mode = 'cocossd';
-        this.ready = true;
-        this.loading = false;
-        this.onStatus?.('AI จับบุคคลพร้อม (COCO)', true);
-        return;
+      if (!this.ready) {
+        this.onStatus?.('AI ไม่พร้อม', false);
       }
-
-      this.onStatus?.('AI โหลดไม่สำเร็จ (ใช้โหมดเป้าจำลอง)', false);
     } catch (err) {
       console.error('AI init failed:', err);
-      this.onStatus?.('AI โหลดไม่สำเร็จ', false);
+      this.onStatus?.('AI ไม่พร้อม', false);
     } finally {
       this.loading = false;
     }
@@ -124,47 +144,94 @@ export class BodyDetector {
     return false;
   }
 
-  _getCoverTransform(video, canvasW, canvasH) {
-    const vw = video.videoWidth || canvasW;
-    const vh = video.videoHeight || canvasH;
-    const scale = Math.max(canvasW / vw, canvasH / vh);
-    const drawnW = vw * scale;
-    const drawnH = vh * scale;
+  _getCoverTransform(srcW, srcH, canvasW, canvasH) {
+    const scale = Math.max(canvasW / srcW, canvasH / srcH);
+    const drawnW = srcW * scale;
+    const drawnH = srcH * scale;
     const offsetX = (canvasW - drawnW) / 2;
     const offsetY = (canvasH - drawnH) / 2;
-    return { vw, vh, scale, offsetX, offsetY };
+    return { scale, offsetX, offsetY };
   }
 
   _mapPoint(x, y, transform, canvasW, mirrored) {
     let sx = x * transform.scale + transform.offsetX;
     const sy = y * transform.scale + transform.offsetY;
-    if (mirrored) {
-      sx = canvasW - sx;
-    }
+    if (mirrored) sx = canvasW - sx;
     return { x: sx, y: sy };
   }
 
+  _prepareInferenceInput(video) {
+    const vw = video.videoWidth;
+    const vh = video.videoHeight;
+    // Downscale oversized 1080p/4K feeds to max 512px wide for fast mobile GPU inference
+    const maxDim = 512;
+    if (Math.max(vw, vh) <= maxDim) {
+      return { source: video, srcW: vw, srcH: vh };
+    }
+    const ratio = maxDim / Math.max(vw, vh);
+    const iw = Math.max(64, Math.round(vw * ratio));
+    const ih = Math.max(64, Math.round(vh * ratio));
+    if (this._inferCanvas.width !== iw || this._inferCanvas.height !== ih) {
+      this._inferCanvas.width = iw;
+      this._inferCanvas.height = ih;
+    }
+    this._inferCtx.drawImage(video, 0, 0, iw, ih);
+    return { source: this._inferCanvas, srcW: iw, srcH: ih };
+  }
+
   async detectFrame(video, canvasW, canvasH, mirrored = false) {
-    const detected = [];
+    const now = performance.now();
 
-    if (this.ready && this.detector && video && video.readyState >= 2 && video.videoWidth > 0 && !this.busy) {
+    if (this.ready && video && video.readyState >= 2 && video.videoWidth > 0 && !this.busy) {
       this.busy = true;
+      this.frameCounter += 1;
       try {
-        const tfm = this._getCoverTransform(video, canvasW, canvasH);
+        const { source, srcW, srcH } = this._prepareInferenceInput(video);
+        const tfm = this._getCoverTransform(srcW, srcH, canvasW, canvasH);
 
-        if (this.mode === 'movenet') {
-          const poses = await this.detector.estimatePoses(video, {
-            maxPoses: 5,
+        const cocoDetections = [];
+        const poseDetections = [];
+
+        // A. Run COCO-SSD person detection (excels at distance, crouching, partial body, sideways!)
+        if (this.cocoModel) {
+          const preds = await this.cocoModel.detect(source, 8, 0.26);
+          for (const pred of preds) {
+            if (pred.class !== 'person' || pred.score < 0.26) continue;
+            const [bx, by, bw, bh] = pred.bbox;
+            const p1 = this._mapPoint(bx, by, tfm, canvasW, mirrored);
+            const p2 = this._mapPoint(bx + bw, by + bh, tfm, canvasW, mirrored);
+            const x = Math.min(p1.x, p2.x);
+            const y = Math.min(p1.y, p2.y);
+            const w = Math.abs(p2.x - p1.x);
+            const h = Math.abs(p2.y - p1.y);
+            if (w < 18 || h < 28) continue;
+
+            const headW = Math.min(w * 0.48, h * 0.28);
+            const headH = Math.min(h * 0.22, headW * 1.15);
+            cocoDetections.push({
+              bodyBox: { x, y, w, h },
+              headBox: { x: x + (w - headW) / 2, y: y + h * 0.015, w: headW, h: headH },
+              kpMap: null,
+              score: pred.score,
+            });
+          }
+        }
+
+        // B. Run MoveNet MultiPose (every frame if solo model, or every 2nd frame when fused with COCO)
+        const shouldRunPose = this.poseModel && (!this.cocoModel || this.frameCounter % 2 === 0);
+        if (shouldRunPose) {
+          const poses = await this.poseModel.estimatePoses(source, {
+            maxPoses: 6,
             flipHorizontal: false,
           });
 
           for (const pose of poses) {
-            if ((pose.score ?? 1) < 0.22) continue;
+            if ((pose.score ?? 1) < 0.2) continue;
             const kpMap = {};
             const mappedKps = [];
 
             for (const kp of pose.keypoints || []) {
-              if ((kp.score ?? 0) < 0.25) continue;
+              if ((kp.score ?? 0) < 0.24) continue;
               const pt = this._mapPoint(kp.x, kp.y, tfm, canvasW, mirrored);
               const entry = { name: kp.name, x: pt.x, y: pt.y, score: kp.score };
               kpMap[kp.name] = entry;
@@ -181,8 +248,8 @@ export class BodyDetector {
               if (p.y > maxY) maxY = p.y;
             }
 
-            const rawW = Math.max(40, maxX - minX);
-            const rawH = Math.max(60, maxY - minY);
+            const rawW = Math.max(32, maxX - minX);
+            const rawH = Math.max(48, maxY - minY);
             const padX = rawW * 0.22;
             const padTop = rawH * 0.14;
             const padBottom = rawH * 0.08;
@@ -203,62 +270,35 @@ export class BodyDetector {
               const avgX = headPts.reduce((s, p) => s + p.x, 0) / headPts.length;
               const avgY = headPts.reduce((s, p) => s + p.y, 0) / headPts.length;
 
-              let headRadius = Math.max(20, rawW * 0.24);
+              let headRadius = Math.max(16, rawW * 0.22);
               if (kpMap.left_shoulder && kpMap.right_shoulder) {
                 const shoulderSpan = Math.hypot(
                   kpMap.left_shoulder.x - kpMap.right_shoulder.x,
                   kpMap.left_shoulder.y - kpMap.right_shoulder.y
                 );
-                headRadius = Math.max(18, Math.min(shoulderSpan * 0.42, rawH * 0.25));
+                headRadius = Math.max(16, Math.min(shoulderSpan * 0.42, rawH * 0.25));
               }
 
               headBox = {
                 x: avgX - headRadius,
-                y: avgY - headRadius * 1.15,
+                y: avgY - headRadius * 1.12,
                 w: headRadius * 2,
-                h: headRadius * 2.25,
+                h: headRadius * 2.2,
               };
             }
 
-            detected.push({
+            poseDetections.push({
               bodyBox,
               headBox,
               kpMap,
-              score: pose.score ?? 0.6,
-              isBot: false,
-            });
-          }
-        } else if (this.mode === 'cocossd') {
-          const preds = await this.detector.detect(video);
-          for (const pred of preds) {
-            if (pred.class !== 'person' || pred.score < 0.35) continue;
-            const [bx, by, bw, bh] = pred.bbox;
-            const p1 = this._mapPoint(bx, by, tfm, canvasW, mirrored);
-            const p2 = this._mapPoint(bx + bw, by + bh, tfm, canvasW, mirrored);
-            const x = Math.min(p1.x, p2.x);
-            const y = Math.min(p1.y, p2.y);
-            const w = Math.abs(p2.x - p1.x);
-            const h = Math.abs(p2.y - p1.y);
-
-            const bodyBox = { x, y, w, h };
-            const headW = w * 0.44;
-            const headH = h * 0.21;
-            const headBox = {
-              x: x + (w - headW) / 2,
-              y: y + h * 0.02,
-              w: headW,
-              h: headH,
-            };
-
-            detected.push({
-              bodyBox,
-              headBox,
-              kpMap: null,
-              score: pred.score,
-              isBot: false,
+              score: pose.score ?? 0.55,
             });
           }
         }
+
+        // C. Fuse COCO-SSD boxes with MoveNet exact head/skeleton keypoints (eliminates duplicates!)
+        const fused = this._fuseDetections(cocoDetections, poseDetections);
+        this._updateTracks(fused, now);
       } catch (err) {
         console.warn('Frame detect error:', err);
       } finally {
@@ -266,8 +306,22 @@ export class BodyDetector {
       }
     }
 
+    // Expire stale tracks past grace period
+    this._tracks = this._tracks.filter((tr) => now - tr.lastSeenAt <= TRACK_GRACE_MS);
+
+    const activeTargets = this._tracks.map((tr) => ({
+      trackId: tr.trackId,
+      bodyBox: tr.bodyBox,
+      headBox: tr.headBox,
+      kpMap: tr.kpMap,
+      score: tr.score,
+      isBot: false,
+      stickyPlayerId: tr.stickyPlayerId,
+      _trackRef: tr,
+    }));
+
+    // Optional Solo AR Bot
     if (this.botEnabled) {
-      const now = performance.now();
       const dt = Math.min(0.1, (now - this.botState.lastTime) / 1000);
       this.botState.lastTime = now;
 
@@ -282,7 +336,8 @@ export class BodyDetector {
       const bodyH = bodyW * 1.85;
       const headSize = bodyW * 0.42;
 
-      detected.push({
+      activeTargets.push({
+        trackId: -1,
         bodyBox: { x: cx - bodyW / 2, y: cy - bodyH * 0.42, w: bodyW, h: bodyH },
         headBox: { x: cx - headSize / 2, y: cy - bodyH * 0.42 - headSize * 0.85, w: headSize, h: headSize },
         kpMap: null,
@@ -294,8 +349,106 @@ export class BodyDetector {
       });
     }
 
-    this.targets = detected;
-    return detected;
+    this.targets = activeTargets;
+    return activeTargets;
+  }
+
+  _fuseDetections(cocoList, poseList) {
+    if (cocoList.length === 0) return poseList;
+    if (poseList.length === 0) return cocoList;
+
+    const usedPoses = new Set();
+    const merged = cocoList.map((c) => {
+      let bestIdx = -1;
+      let bestOverlap = 0;
+
+      for (let i = 0; i < poseList.length; i++) {
+        if (usedPoses.has(i)) continue;
+        const iou = boxIoU(c.bodyBox, poseList[i].bodyBox);
+        const centerInside = pointInBox(
+          poseList[i].bodyBox.x + poseList[i].bodyBox.w / 2,
+          poseList[i].bodyBox.y + poseList[i].bodyBox.h / 2,
+          c.bodyBox,
+          16
+        );
+        const score = iou + (centerInside ? 0.35 : 0);
+        if (score > 0.35 && score > bestOverlap) {
+          bestOverlap = score;
+          bestIdx = i;
+        }
+      }
+
+      if (bestIdx >= 0) {
+        usedPoses.add(bestIdx);
+        const p = poseList[bestIdx];
+        return {
+          bodyBox: c.bodyBox, // COCO box covers full clothing/silhouette accurately
+          headBox: p.headBox || c.headBox, // MoveNet pins exact eyes/nose headshot hitbox!
+          kpMap: p.kpMap,
+          score: Math.max(c.score, p.score),
+        };
+      }
+      return c;
+    });
+
+    // Keep any MoveNet pose missed by COCO (e.g., very close-up torso/face!)
+    for (let i = 0; i < poseList.length; i++) {
+      if (!usedPoses.has(i)) merged.push(poseList[i]);
+    }
+    return merged;
+  }
+
+  _updateTracks(detections, now) {
+    const matchedTrackIdx = new Set();
+
+    for (const det of detections) {
+      let bestIdx = -1;
+      let bestScore = -1;
+      const dCx = det.bodyBox.x + det.bodyBox.w / 2;
+      const dCy = det.bodyBox.y + det.bodyBox.h / 2;
+
+      for (let i = 0; i < this._tracks.length; i++) {
+        if (matchedTrackIdx.has(i)) continue;
+        const tr = this._tracks[i];
+        const iou = boxIoU(det.bodyBox, tr.bodyBox);
+        const tCx = tr.bodyBox.x + tr.bodyBox.w / 2;
+        const tCy = tr.bodyBox.y + tr.bodyBox.h / 2;
+        const dist = Math.hypot(dCx - tCx, dCy - tCy);
+        const maxDist = Math.max(det.bodyBox.w, tr.bodyBox.w, 85);
+        if (iou > 0.15 || dist < maxDist) {
+          const score = iou * 2 - dist / (maxDist * 3);
+          if (score > bestScore) {
+            bestScore = score;
+            bestIdx = i;
+          }
+        }
+      }
+
+      if (bestIdx >= 0) {
+        matchedTrackIdx.add(bestIdx);
+        const tr = this._tracks[bestIdx];
+        const a = 0.56; // snappy yet jitter-free EMA smoothing
+        tr.bodyBox = lerpBox(tr.bodyBox, det.bodyBox, a);
+        tr.headBox = det.headBox
+          ? tr.headBox
+            ? lerpBox(tr.headBox, det.headBox, 0.62)
+            : det.headBox
+          : tr.headBox;
+        if (det.kpMap) tr.kpMap = det.kpMap;
+        tr.score = det.score;
+        tr.lastSeenAt = now;
+      } else {
+        this._tracks.push({
+          trackId: this._nextTrackId++,
+          bodyBox: det.bodyBox,
+          headBox: det.headBox,
+          kpMap: det.kpMap,
+          score: det.score,
+          lastSeenAt: now,
+          stickyPlayerId: null,
+        });
+      }
+    }
   }
 
   evaluateCrosshair(canvasW, canvasH, tolerancePx = 22) {
@@ -303,7 +456,7 @@ export class BodyDetector {
     const cy = canvasH / 2;
 
     for (const t of this.targets) {
-      if (t.headBox && pointInBox(cx, cy, t.headBox, tolerancePx * 0.65)) {
+      if (t.headBox && pointInBox(cx, cy, t.headBox, tolerancePx * 0.72)) {
         this.lockState = { locked: true, zone: 'HEAD', target: t };
         return this.lockState;
       }
@@ -320,7 +473,16 @@ export class BodyDetector {
     return this.lockState;
   }
 
-  // Project every remote player's GPS + Compass bearing into screen X space & snap 1-to-1 onto AI bodies
+  // Estimate physical distance to a detected person using apparent screen height (~1.68m human)
+  _estimateBodyDistanceMeters(bodyBox, canvasH, zoomFactor) {
+    const vfovRad = ((BASE_CAMERA_VFOV_DEG / Math.max(1, zoomFactor)) * Math.PI) / 180;
+    const fracH = Math.max(0.06, Math.min(1.2, bodyBox.h / Math.max(1, canvasH)));
+    return AVG_HUMAN_HEIGHT_M / (2 * fracH * Math.tan(vfovRad / 2));
+  }
+
+  // Multi-Signal 1-to-1 Spatial Fusion:
+  // Combines (1) GPS+Compass screen X bearing, (2) Apparent body height vs GPS distance,
+  // (3) Temporal sticky track continuity, and (4) Manual lock override!
   _matchPlayersToBodies(w, h, zoomFactor, spatialCtx) {
     const humanBodies = this.targets.filter((t) => !t.isBot);
     humanBodies.forEach((b) => {
@@ -369,47 +531,75 @@ export class BodyDetector {
 
     const matchedIds = new Set();
     const usedBodies = new Set();
-
-    // 1. Greedy 1-to-1 matching by GPS+Compass projected screen X (closest horizontal alignment wins!)
     const pairs = [];
+
     for (let bi = 0; bi < humanBodies.length; bi++) {
       const body = humanBodies[bi];
       const bx = body.headBox
         ? body.headBox.x + body.headBox.w / 2
         : body.bodyBox.x + body.bodyBox.w / 2;
       const distFromCrosshair = Math.abs(bx - w / 2);
+      const estDistM = this._estimateBodyDistanceMeters(body.bodyBox, h, zoomFactor);
 
       for (const sp of spatialPlayers) {
+        let cost = 0;
+
         if (sp.projectedX !== null) {
-          // Allow generous cone tolerance when player is close (GPS jitter at <10m)
-          const maxAngle = sp.distance !== null && sp.distance < 10 ? 72 : 48;
-          if (Math.abs(sp.relAngle) <= maxAngle) {
-            let cost = Math.abs(bx - sp.projectedX);
-            if (sp.isManual) cost *= 0.45;
-            if (sp.player.hp <= 0) cost += 260; // prefer alive players for live body silhouettes
-            pairs.push({ bi, sp, cost });
+          // Adaptive bearing cone: close players (<10m) have wider GPS bearing variance
+          const maxAngle = sp.distance !== null && sp.distance < 10 ? 74 : 46;
+          if (Math.abs(sp.relAngle) > maxAngle) continue;
+
+          // 1. Horizontal angular alignment error (in pixels)
+          const horizErr = Math.abs(bx - sp.projectedX);
+
+          // 2. Apparent body height vs GPS distance error (distinguishes close vs far friends along same ray!)
+          let depthPenalty = 0;
+          if (sp.distance !== null && sp.distance < 60) {
+            const distDiff = Math.abs(estDistM - sp.distance);
+            depthPenalty = Math.min(180, distDiff * 7.5);
           }
+
+          cost = horizErr + depthPenalty;
+        } else if (sp.distance !== null) {
+          // GPS available without compass -> match primarily by distance vs body size + center proximity
+          const distDiff = Math.abs(estDistM - sp.distance);
+          cost = distFromCrosshair * 0.55 + distDiff * 14;
         } else {
-          // Fallback when GPS or compass isn't locked yet (e.g., indoors / 1v1):
-          // Match closest player to center crosshair, strongly favoring manual lock or nearest GPS distance
-          let cost = distFromCrosshair + (sp.distance != null ? sp.distance * 2 : 120);
-          if (sp.isManual) cost = distFromCrosshair * 0.2;
-          if (sp.player.hp <= 0) cost += 500;
-          pairs.push({ bi, sp, cost });
+          // No GPS on either phone (e.g. indoor play) -> match closest to center crosshair
+          cost = distFromCrosshair + 140;
         }
+
+        // 3. Sticky temporal continuity hysteresis (prevents label swapping between frames!)
+        if (body.stickyPlayerId && body.stickyPlayerId === sp.player.id) {
+          cost = Math.max(0, cost - 55);
+        }
+
+        // 4. Manual target lock priority
+        if (sp.isManual) {
+          cost *= 0.35;
+        }
+
+        // Prefer alive players over KIA players
+        if (sp.player.hp <= 0) {
+          cost += 340;
+        }
+
+        pairs.push({ bi, sp, cost });
       }
     }
 
     pairs.sort((a, b) => a.cost - b.cost);
     for (const pair of pairs) {
       if (usedBodies.has(pair.bi) || matchedIds.has(pair.sp.player.id)) continue;
-      // Reject wild spatial mismatches when GPS+Compass IS active and multiple players exist
-      if (pair.sp.projectedX !== null && pair.cost > w * 0.72 && spatialPlayers.length > 1) continue;
+      if (pair.sp.projectedX !== null && pair.cost > w * 0.78 && spatialPlayers.length > 1) continue;
 
       const body = humanBodies[pair.bi];
       body.matchedPlayer = pair.sp.player;
       body.matchedDistance = pair.sp.distance;
       body.isAlly = pair.sp.isAlly;
+      if (body._trackRef) {
+        body._trackRef.stickyPlayerId = pair.sp.player.id;
+      }
 
       usedBodies.add(pair.bi);
       matchedIds.add(pair.sp.player.id);
@@ -425,37 +615,33 @@ export class BodyDetector {
     const h = canvas.height;
     ctx.clearRect(0, 0, w, h);
 
-    // 1. Match remote players to AI-detected human bodies using real-world GPS + Compass projection
     const { spatialPlayers, matchedIds } = this._matchPlayersToBodies(w, h, zoomFactor, spatialCtx);
+    const lock = this.evaluateCrosshair(w, h, Math.max(15, 25 / zoomFactor));
 
-    // 2. Evaluate crosshair lock AFTER matching so lock.target already carries matchedPlayer!
-    const lock = this.evaluateCrosshair(w, h, Math.max(14, 24 / zoomFactor));
-
-    // 3. Draw AR Spatial Waypoints for players NOT currently snapped to an AI body
-    //    (e.g., behind walls/cover, far away, or off-screen left/right)
+    // Spatial AR waypoints for friends behind cover, far away, or off-screen
     for (const sp of spatialPlayers) {
       if (matchedIds.has(sp.player.id)) continue;
       if (sp.projectedX === null || sp.relAngle === null) continue;
       drawSpatialWaypoint(ctx, w, h, sp);
     }
 
-    // 4. Draw AI-Detected Bodies + Floating User Nameplates Directly Above Each Person's Head!
+    // Detected human bodies + clean minimal user nameplates directly above each head
     for (const t of this.targets) {
       const isLockedTarget = lock.locked && lock.target === t;
       const matched = t.matchedPlayer;
       const isAlly = Boolean(t.isAlly);
 
       const accent = isAlly
-        ? '#10b981'
+        ? '#22c55e'
         : isLockedTarget
           ? lock.zone === 'HEAD'
             ? '#f59e0b'
-            : '#ef4444'
+            : '#ff4655'
           : t.isBot
             ? '#38bdf8'
             : matched
-              ? '#ef4444'
-              : '#10b981';
+              ? '#ff4655'
+              : 'rgba(255, 255, 255, 0.75)';
 
       if (t.isBot) {
         drawBotSilhouette(ctx, t, accent);
@@ -463,11 +649,11 @@ export class BodyDetector {
 
       if (t.kpMap) {
         ctx.strokeStyle = isAlly
-          ? 'rgba(16, 185, 129, 0.58)'
+          ? 'rgba(34, 197, 94, 0.42)'
           : isLockedTarget
-            ? 'rgba(239, 68, 68, 0.78)'
-            : 'rgba(16, 185, 129, 0.48)';
-        ctx.lineWidth = 2;
+            ? 'rgba(255, 70, 85, 0.65)'
+            : 'rgba(255, 255, 255, 0.28)';
+        ctx.lineWidth = 1.5;
         for (const [aName, bName] of SKELETON_EDGES) {
           const a = t.kpMap[aName];
           const b = t.kpMap[bName];
@@ -480,30 +666,29 @@ export class BodyDetector {
         }
       }
 
-      drawCornerBrackets(ctx, t.bodyBox, accent, isLockedTarget ? 2.5 : 1.75);
+      drawCornerBrackets(ctx, t.bodyBox, accent, isLockedTarget ? 2 : 1.3);
 
       if (t.headBox) {
         const hx = t.headBox.x + t.headBox.w / 2;
         const hy = t.headBox.y + t.headBox.h / 2;
         const hr = Math.min(t.headBox.w, t.headBox.h) / 2;
-        ctx.strokeStyle = isLockedTarget && lock.zone === 'HEAD' ? '#f59e0b' : 'rgba(245, 158, 11, 0.62)';
-        ctx.lineWidth = isLockedTarget && lock.zone === 'HEAD' ? 2.5 : 1.5;
+        ctx.strokeStyle = isLockedTarget && lock.zone === 'HEAD' ? '#f59e0b' : 'rgba(255, 255, 255, 0.35)';
+        ctx.lineWidth = isLockedTarget && lock.zone === 'HEAD' ? 2 : 1.2;
         ctx.beginPath();
         ctx.arc(hx, hy, hr, 0, Math.PI * 2);
         ctx.stroke();
       }
 
-      // Anchor floating nameplate directly above the person's head (clamped safely inside viewport)
       const anchorX = t.headBox
         ? t.headBox.x + t.headBox.w / 2
         : t.bodyBox.x + t.bodyBox.w / 2;
       const anchorTopY = t.headBox ? t.headBox.y - 10 : t.bodyBox.y - 10;
-      const clampedX = Math.max(72, Math.min(w - 72, anchorX));
+      const clampedX = Math.max(76, Math.min(w - 76, anchorX));
       const clampedY = Math.max(106, Math.min(h - 150, anchorTopY));
 
       if (t.isBot) {
         drawFloatingUserNameplate(ctx, clampedX, clampedY, {
-          name: 'AR TARGET BOT',
+          name: 'AR BOT',
           subTag: isLockedTarget && lock.zone === 'HEAD' ? 'HEAD x2' : 'PRACTICE',
           hp: t.botHp,
           maxHp: 100,
@@ -520,7 +705,7 @@ export class BodyDetector {
             ? 'KIA'
             : isLockedTarget && lock.zone === 'HEAD'
               ? `HEAD x2${distStr ? ` · ${distStr}` : ''}`
-              : distStr || (isAlly ? 'ALLY' : 'ENEMY');
+              : distStr || (isAlly ? 'ทีมเดียวกัน' : `${Math.round(matched.hp)} HP`);
 
         drawFloatingUserNameplate(ctx, clampedX, clampedY, {
           name: matched.name,
@@ -536,16 +721,16 @@ export class BodyDetector {
       } else {
         const tagText = isLockedTarget
           ? lock.zone === 'HEAD'
-            ? 'LOCK: HEAD x2'
-            : 'LOCK: BODY'
-          : `HUMAN ${Math.round(t.score * 100)}%`;
+            ? 'HEAD x2'
+            : 'LOCKED'
+          : `PERSON ${Math.round(t.score * 100)}%`;
 
-        ctx.font = 'bold 11px "JetBrains Mono", monospace';
+        ctx.font = '600 10.5px "JetBrains Mono", monospace';
         const tw = ctx.measureText(tagText).width + 14;
         const tx = Math.max(8, Math.min(w - tw - 8, clampedX - tw / 2));
-        ctx.fillStyle = 'rgba(7, 10, 15, 0.84)';
+        ctx.fillStyle = 'rgba(9, 9, 11, 0.78)';
         ctx.beginPath();
-        ctx.roundRect(tx, clampedY - 22, tw, 20, 5);
+        ctx.roundRect(tx, clampedY - 21, tw, 19, 99);
         ctx.fill();
         ctx.fillStyle = accent;
         ctx.textAlign = 'left';
@@ -567,88 +752,84 @@ function drawFloatingUserNameplate(
   const safeSub = String(subTag || `${Math.round(hp)}HP`);
 
   ctx.save();
-  ctx.font = '700 11.5px "Prompt", "Chakra Petch", sans-serif';
+  ctx.font = '600 11.5px "Inter", "Prompt", sans-serif';
   const nameW = ctx.measureText(safeName).width;
-  ctx.font = '700 9.5px "JetBrains Mono", monospace';
+  ctx.font = '500 9.5px "JetBrains Mono", monospace';
   const subW = ctx.measureText(safeSub).width;
 
-  const barW = Math.max(132, Math.min(204, Math.ceil(nameW + subW + 24)));
+  const barW = Math.max(124, Math.min(204, Math.ceil(nameW + subW + 24)));
   const x = cx - barW / 2;
-  const boxH = 42;
+  const boxH = 39;
   const topY = bottomY - boxH - 6;
 
-  // Frosted tactical card behind nameplate
-  ctx.fillStyle = isLocked ? 'rgba(18, 10, 12, 0.9)' : 'rgba(7, 11, 16, 0.84)';
-  ctx.strokeStyle = isLocked ? accent : 'rgba(244, 247, 249, 0.22)';
-  ctx.lineWidth = isLocked ? 1.6 : 1;
+  // Clean frosted dark pill
+  ctx.fillStyle = 'rgba(9, 9, 11, 0.8)';
+  ctx.strokeStyle = isLocked ? accent : 'rgba(255, 255, 255, 0.14)';
+  ctx.lineWidth = isLocked ? 1.4 : 1;
   ctx.beginPath();
-  ctx.roundRect(x - 7, topY, barW + 14, boxH, 7);
+  ctx.roundRect(x - 7, topY, barW + 14, boxH, 9);
   ctx.fill();
   ctx.stroke();
 
-  // Downward pointer arrow pointing directly at the player's head
+  // Minimal downward caret pointing directly at head
   ctx.fillStyle = accent;
   ctx.beginPath();
-  ctx.moveTo(cx - 5, topY + boxH + 1);
-  ctx.lineTo(cx + 5, topY + boxH + 1);
-  ctx.lineTo(cx, topY + boxH + 7);
+  ctx.moveTo(cx - 4, topY + boxH + 1);
+  ctx.lineTo(cx + 4, topY + boxH + 1);
+  ctx.lineTo(cx, topY + boxH + 6);
   ctx.closePath();
   ctx.fill();
 
-  // Team/Status dot + Username
+  // Status dot + Username
   ctx.fillStyle = accent;
   ctx.beginPath();
-  ctx.arc(x + 2, topY + 12, 3.5, 0, Math.PI * 2);
+  ctx.arc(x + 2, topY + 12, 3, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.font = '700 11.5px "Prompt", "Chakra Petch", sans-serif';
-  ctx.fillStyle = '#f8fafc';
+  ctx.font = '600 11.5px "Inter", "Prompt", sans-serif';
+  ctx.fillStyle = '#fafafa';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.fillText(safeName, x + 9, topY + 12);
 
-  // Distance / Headshot / HP badge on right
-  ctx.font = '700 9.5px "JetBrains Mono", monospace';
-  ctx.fillStyle = isLocked ? '#fbbf24' : '#cbd5e1';
+  // Distance / Headshot badge
+  ctx.font = '500 9.5px "JetBrains Mono", monospace';
+  ctx.fillStyle = isLocked ? accent : '#a1a1aa';
   ctx.textAlign = 'right';
   ctx.fillText(safeSub, x + barW, topY + 12);
 
-  // Shield Bar (Cyan)
+  // Thin Shield Bar
   const shFrac = Math.max(0, Math.min(1, (shield || 0) / maxShield));
-  ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
-  ctx.fillRect(x, topY + 22, barW, 4);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+  ctx.fillRect(x, topY + 22, barW, 3);
   if (shFrac > 0) {
     ctx.fillStyle = '#38bdf8';
-    ctx.fillRect(x, topY + 22, barW * shFrac, 4);
+    ctx.fillRect(x, topY + 22, barW * shFrac, 3);
   }
 
-  // Health Bar (Emerald for ally, Crimson/Amber for enemy)
+  // Thin HP Bar
   const hpFrac = Math.max(0, Math.min(1, (hp || 0) / maxHp));
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.15)';
-  ctx.fillRect(x, topY + 29, barW, 6);
-  ctx.fillStyle = isAlly ? '#10b981' : hpFrac > 0.45 ? '#ef4444' : '#f59e0b';
-  ctx.fillRect(x, topY + 29, barW * hpFrac, 6);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+  ctx.fillRect(x, topY + 28, barW, 4.5);
+  ctx.fillStyle = isAlly ? '#22c55e' : hpFrac > 0.4 ? '#ff4655' : '#f59e0b';
+  ctx.fillRect(x, topY + 28, barW * hpFrac, 4.5);
 
   ctx.restore();
 }
 
-// Draws real-world GPS+Compass spatial tag when player is behind cover, far away, or off-screen
 function drawSpatialWaypoint(ctx, w, h, sp) {
   const { player, isAlly, distance, relAngle, projectedX, inFov } = sp;
-  const accent = player.hp <= 0 ? '#64748b' : isAlly ? '#10b981' : '#ef4444';
+  const accent = player.hp <= 0 ? '#71717a' : isAlly ? '#22c55e' : '#ff4655';
   const distStr = distance != null ? formatDistanceThai(distance) : '';
 
   ctx.save();
-
   if (inFov) {
-    // Player is in front of camera (e.g., far away or behind cover) -> float translucent AR tag at exact bearing X
-    const cx = Math.max(70, Math.min(w - 70, projectedX));
-    // Closer players float slightly higher; distant players sit closer to horizon line (~42% height)
+    const cx = Math.max(72, Math.min(w - 72, projectedX));
     const horizonY = h * 0.41;
     const distOffset = distance != null ? Math.min(28, distance * 0.4) : 0;
-    const cy = Math.max(122, horizonY - 24 + distOffset);
+    const cy = Math.max(118, horizonY - 24 + distOffset);
 
-    ctx.globalAlpha = player.hp <= 0 ? 0.55 : 0.9;
+    ctx.globalAlpha = player.hp <= 0 ? 0.5 : 0.88;
     drawFloatingUserNameplate(ctx, cx, cy, {
       name: player.name,
       subTag: player.hp <= 0 ? 'KIA' : distStr || 'GPS',
@@ -661,36 +842,54 @@ function drawSpatialWaypoint(ctx, w, h, sp) {
       isAlly,
     });
   } else {
-    // Off-screen Left or Right -> sleek directional edge pointer
     const isRight = relAngle > 0;
-    const edgeY = Math.max(195, Math.min(h - 190, h * 0.45));
+    const edgeY = Math.max(190, Math.min(h - 190, h * 0.45));
     const label = `${player.name}${distStr ? ` · ${distStr}` : ''}`;
 
-    ctx.font = '700 10.5px "Prompt", sans-serif';
+    ctx.font = '500 10.5px "Inter", "Prompt", sans-serif';
     const textW = ctx.measureText(label).width;
-    const pillW = Math.min(132, textW + 26);
+    const pillW = Math.min(136, textW + 26);
     const pillH = 24;
     const x = isRight ? w - pillW - 10 : 10;
 
-    ctx.fillStyle = 'rgba(7, 11, 16, 0.82)';
-    ctx.strokeStyle = accent;
-    ctx.lineWidth = 1.2;
+    ctx.fillStyle = 'rgba(9, 9, 11, 0.78)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+    ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.roundRect(x, edgeY - pillH / 2, pillW, pillH, 6);
+    ctx.roundRect(x, edgeY - pillH / 2, pillW, pillH, 99);
     ctx.fill();
     ctx.stroke();
 
     ctx.fillStyle = accent;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(isRight ? '▶' : '◀', isRight ? x + pillW - 10 : x + 10, edgeY);
+    ctx.fillText(isRight ? '›' : '‹', isRight ? x + pillW - 10 : x + 10, edgeY);
 
-    ctx.fillStyle = '#f8fafc';
+    ctx.fillStyle = '#fafafa';
     ctx.textAlign = isRight ? 'right' : 'left';
-    ctx.fillText(label.slice(0, 16), isRight ? x + pillW - 20 : x + 20, edgeY);
+    ctx.fillText(label.slice(0, 16), isRight ? x + pillW - 19 : x + 19, edgeY);
   }
-
   ctx.restore();
+}
+
+function boxIoU(a, b) {
+  const x1 = Math.max(a.x, b.x);
+  const y1 = Math.max(a.y, b.y);
+  const x2 = Math.min(a.x + a.w, b.x + b.w);
+  const y2 = Math.min(a.y + a.h, b.y + b.h);
+  const inter = Math.max(0, x2 - x1) * Math.max(0, y2 - y1);
+  if (inter <= 0) return 0;
+  const union = a.w * a.h + b.w * b.h - inter;
+  return union > 0 ? inter / union : 0;
+}
+
+function lerpBox(a, b, t) {
+  return {
+    x: a.x + (b.x - a.x) * t,
+    y: a.y + (b.y - a.y) * t,
+    w: a.w + (b.w - a.w) * t,
+    h: a.h + (b.h - a.h) * t,
+  };
 }
 
 function pointInBox(px, py, box, pad = 0) {
@@ -702,9 +901,9 @@ function pointInBox(px, py, box, pad = 0) {
   );
 }
 
-function drawCornerBrackets(ctx, box, color, lineWidth = 2) {
+function drawCornerBrackets(ctx, box, color, lineWidth = 1.5) {
   const { x, y, w, h } = box;
-  const len = Math.max(12, Math.min(24, w * 0.22, h * 0.16));
+  const len = Math.max(10, Math.min(20, w * 0.18, h * 0.14));
   ctx.strokeStyle = color;
   ctx.lineWidth = lineWidth;
   ctx.beginPath();
@@ -731,9 +930,9 @@ function drawCornerBrackets(ctx, box, color, lineWidth = 2) {
 function drawBotSilhouette(ctx, target, accent) {
   const { bodyBox, headBox, flashing } = target;
   ctx.save();
-  ctx.fillStyle = flashing ? 'rgba(239, 68, 68, 0.55)' : 'rgba(56, 189, 248, 0.22)';
-  ctx.strokeStyle = flashing ? '#ef4444' : accent;
-  ctx.lineWidth = 2;
+  ctx.fillStyle = flashing ? 'rgba(255, 70, 85, 0.45)' : 'rgba(56, 189, 248, 0.16)';
+  ctx.strokeStyle = flashing ? '#ff4655' : accent;
+  ctx.lineWidth = 1.5;
 
   const rx = bodyBox.x + bodyBox.w * 0.14;
   const rw = bodyBox.w * 0.72;

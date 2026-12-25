@@ -1290,6 +1290,21 @@ input::placeholder {
 .roster-card--ally .mini-hp-fill { background: var(--ok); }
 .roster-card--bot .mini-hp-fill { background: var(--ink); }
 
+.roster-align-btn {
+  margin-top: 3px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 9.5px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: center;
+}
+
 .solo-controls {
   position: absolute;
   top: calc(156px + var(--safe-top));
