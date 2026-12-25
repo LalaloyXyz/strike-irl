@@ -1,46 +1,33 @@
-// Ultra-Responsive Real-Time AI Human Detection + 60 FPS Gyro-Compensated Predictive Tracker
-// Interleaved COCO-SSD (lite_mobilenet_v2) + MoveNet MultiPose (never runs both in same frame!)
-// + WebGL Shader Pre-Warm + Adaptive Frame Scheduler + Bearing & Distance Spatial Fusion
+// Zero-Freeze Real-Time AI Human Detection (Off-Main-Thread Web Worker + Safe Fallback)
+// + 60 FPS Gyro-Compensated Predictive Tracker + Bearing & Apparent-Height Spatial Fusion
 
-import { formatDistanceThai, getBearingDegrees, getDistanceMeters, getRelativeAngle } from './geo.js?v=9';
-
-const SKELETON_EDGES = [
-  ['left_shoulder', 'right_shoulder'],
-  ['left_shoulder', 'left_elbow'],
-  ['left_elbow', 'left_wrist'],
-  ['right_shoulder', 'right_elbow'],
-  ['right_elbow', 'right_wrist'],
-  ['left_shoulder', 'left_hip'],
-  ['right_shoulder', 'right_hip'],
-  ['left_hip', 'right_hip'],
-  ['left_hip', 'left_knee'],
-  ['left_knee', 'left_ankle'],
-  ['right_hip', 'right_knee'],
-  ['right_knee', 'right_ankle'],
-];
+import { formatDistanceThai, getBearingDegrees, getDistanceMeters, getRelativeAngle } from './geo.js?v=11';
 
 const BASE_CAMERA_HFOV_DEG = 64;
 const BASE_CAMERA_VFOV_DEG = 58;
 const AVG_HUMAN_HEIGHT_M = 1.68;
-const TRACK_GRACE_MS = 380; // smooth persistence across brief motion blur
+const TRACK_GRACE_MS = 400; // smooth persistence across brief motion blur
 
 export class BodyDetector {
   constructor({ onStatus }) {
     this.onStatus = onStatus;
+    this.worker = null;
+    this.useWorker = false;
     this.cocoModel = null;
-    this.poseModel = null;
     this.loading = false;
     this.ready = false;
     this.busy = false;
-    this.frameCounter = 0;
+    this.busySince = 0;
+    this.reqId = 0;
 
-    // Adaptive performance budget (auto-tunes AI rate so 60 FPS UI/camera never lags!)
-    this.avgInferMs = 35;
+    // Adaptive performance budget (auto-tunes AI cadence cleanly)
+    this.avgInferMs = 30;
     this.nextAllowedDetectAt = 0;
 
-    // Compact 320px offscreen canvas matching COCO/MoveNet native input (2.6x less GPU upload!)
+    // Compact 300px offscreen canvas matching COCO-SSD's native 300x300 input
     this._inferCanvas = document.createElement('canvas');
     this._inferCtx = this._inferCanvas.getContext('2d');
+    this._bitmapResizeSupported = true;
 
     // Persistent tracked targets with separate AI target boxes & 60 FPS interpolated display boxes
     this._nextTrackId = 1;
@@ -71,6 +58,85 @@ export class BodyDetector {
     this.loading = true;
     this.onStatus?.('กำลังโหลด AI…', false);
 
+    // 1. Prefer dedicated Off-Main-Thread Web Worker (ZERO UI / camera / touch freezes!)
+    const canTryWorker =
+      typeof Worker !== 'undefined' &&
+      typeof createImageBitmap === 'function' &&
+      typeof OffscreenCanvas !== 'undefined';
+
+    if (canTryWorker) {
+      const ok = await this._initWorker();
+      if (ok) {
+        this.loading = false;
+        return;
+      }
+    }
+
+    // 2. Automatic single-model main-thread fallback (no dual-model VRAM thrash!)
+    await this._initMainThread();
+    this.loading = false;
+  }
+
+  _initWorker() {
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (ok) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (!ok) {
+          this._terminateWorker();
+        }
+        resolve(ok);
+      };
+
+      const timer = setTimeout(() => finish(false), 16000);
+
+      try {
+        const w = new Worker('js/ai-worker.js?v=11');
+        this.worker = w;
+
+        w.onmessage = (e) => {
+          const msg = e.data;
+          if (!msg || typeof msg !== 'object') return;
+
+          if (msg.type === 'READY') {
+            this.useWorker = true;
+            this.ready = true;
+            this.onStatus?.('AI พร้อม', true);
+            finish(true);
+            return;
+          }
+
+          if (msg.type === 'FALLBACK_MAIN') {
+            finish(false);
+            return;
+          }
+
+          if (msg.type === 'RESULT') {
+            this._handleWorkerResult(msg);
+          }
+        };
+
+        w.onerror = () => finish(false);
+        w.postMessage({ type: 'INIT' });
+      } catch {
+        finish(false);
+      }
+    });
+  }
+
+  _terminateWorker() {
+    if (this.worker) {
+      try {
+        this.worker.terminate();
+      } catch {}
+      this.worker = null;
+    }
+    this.useWorker = false;
+  }
+
+  async _initMainThread() {
     try {
       if (window.tf) {
         try {
@@ -81,76 +147,28 @@ export class BodyDetector {
         await window.tf.ready();
       }
 
-      // 1. Load fast lite_mobilenet_v2 COCO-SSD (~3.5x faster on mobile phones: ~22-35ms vs 150ms!)
       if (window.cocoSsd) {
         try {
           this.cocoModel = await window.cocoSsd.load({ base: 'lite_mobilenet_v2' });
         } catch {
-          try {
-            this.cocoModel = await window.cocoSsd.load({ base: 'mobilenet_v2' });
-          } catch (err) {
-            console.warn('COCO-SSD failed to load:', err);
-          }
+          this.cocoModel = await window.cocoSsd.load({ base: 'mobilenet_v2' });
         }
       }
 
-      // Pre-warm WebGL shaders on a tiny canvas so first real camera frame has ZERO stall!
       if (this.cocoModel) {
-        await this._warmupModel(this.cocoModel, 'coco');
+        // Warm up WebGL shaders once before live aiming
+        const dummy = document.createElement('canvas');
+        dummy.width = 160;
+        dummy.height = 120;
+        await this.cocoModel.detect(dummy, 1, 0.5).catch(() => {});
         this.ready = true;
         this.onStatus?.('AI พร้อม', true);
-      }
-
-      // 2. Load MoveNet MultiPose Lightning in background for exact head/skeleton refinement
-      if (window.poseDetection && window.poseDetection.SupportedModels) {
-        this._loadPoseInBackground();
-      }
-
-      if (!this.ready && !window.poseDetection) {
-        this.onStatus?.('AI ไม่พร้อม', false);
-      }
-    } catch (err) {
-      console.error('AI init failed:', err);
-      this.onStatus?.('AI ไม่พร้อม', false);
-    } finally {
-      this.loading = false;
-    }
-  }
-
-  async _loadPoseInBackground() {
-    try {
-      const detector = await window.poseDetection.createDetector(
-        window.poseDetection.SupportedModels.MoveNet,
-        {
-          modelType: window.poseDetection.movenet.modelType.MULTIPOSE_LIGHTNING,
-          enableSmoothing: true,
-          minPoseScore: 0.22,
-        }
-      );
-      await this._warmupModel(detector, 'pose');
-      this.poseModel = detector;
-      this.ready = true;
-      this.onStatus?.('AI พร้อม', true);
-    } catch (err) {
-      console.warn('MoveNet unavailable:', err);
-      if (!this.ready) {
-        this.onStatus?.('AI ไม่พร้อม', false);
-      }
-    }
-  }
-
-  async _warmupModel(model, kind) {
-    try {
-      const dummy = document.createElement('canvas');
-      dummy.width = 160;
-      dummy.height = 120;
-      if (kind === 'coco') {
-        await model.detect(dummy, 1, 0.5);
       } else {
-        await model.estimatePoses(dummy, { maxPoses: 1, flipHorizontal: false });
+        this.onStatus?.('AI ไม่พร้อม', false);
       }
-    } catch {
-      // ignore warmup errors
+    } catch (err) {
+      console.error('Main-thread AI init failed:', err);
+      this.onStatus?.('AI ไม่พร้อม', false);
     }
   }
 
@@ -193,23 +211,71 @@ export class BodyDetector {
     return { x: sx, y: sy };
   }
 
-  _prepareInferenceInput(video) {
-    const vw = video.videoWidth;
-    const vh = video.videoHeight;
-    // 320px matches COCO-SSD (300px) & MoveNet (256px) internal resolution — cuts GPU upload by 2.6x!
-    const maxDim = 320;
+  _getDownscaledSize(vw, vh, maxDim = 300) {
     if (Math.max(vw, vh) <= maxDim) {
-      return { source: video, srcW: vw, srcH: vh };
+      return { iw: vw, ih: vh };
     }
     const ratio = maxDim / Math.max(vw, vh);
-    const iw = Math.max(64, Math.round(vw * ratio));
-    const ih = Math.max(64, Math.round(vh * ratio));
+    return {
+      iw: Math.max(64, Math.round(vw * ratio)),
+      ih: Math.max(64, Math.round(vh * ratio)),
+    };
+  }
+
+  _prepareInferenceCanvas(video, maxDim = 288) {
+    const { iw, ih } = this._getDownscaledSize(video.videoWidth, video.videoHeight, maxDim);
     if (this._inferCanvas.width !== iw || this._inferCanvas.height !== ih) {
       this._inferCanvas.width = iw;
       this._inferCanvas.height = ih;
     }
     this._inferCtx.drawImage(video, 0, 0, iw, ih);
     return { source: this._inferCanvas, srcW: iw, srcH: ih };
+  }
+
+  _mapRawPeople(people, srcW, srcH, canvasW, canvasH, mirrored) {
+    const tfm = this._getCoverTransform(srcW, srcH, canvasW, canvasH);
+    const out = [];
+    for (let i = 0; i < people.length; i++) {
+      const pred = people[i];
+      const [bx, by, bw, bh] = pred.bbox;
+      const p1 = this._mapPoint(bx, by, tfm, canvasW, mirrored);
+      const p2 = this._mapPoint(bx + bw, by + bh, tfm, canvasW, mirrored);
+      const x = Math.min(p1.x, p2.x);
+      const y = Math.min(p1.y, p2.y);
+      const w = Math.abs(p2.x - p1.x);
+      const h = Math.abs(p2.y - p1.y);
+      if (w < 18 || h < 28) continue;
+
+      // Proportion-aware head hitbox (adapts cleanly for standing, crouching & close-up torso shots!)
+      const aspect = h / Math.max(1, w);
+      const headW = Math.min(w * (aspect < 1.5 ? 0.52 : 0.44), h * 0.3);
+      const headH = Math.min(h * (aspect < 1.5 ? 0.3 : 0.21), headW * 1.15);
+      out.push({
+        bodyBox: { x, y, w, h },
+        headBox: { x: x + (w - headW) / 2, y: y + h * 0.015, w: headW, h: headH },
+        score: pred.score,
+      });
+    }
+    return out;
+  }
+
+  _handleWorkerResult(msg) {
+    const now = performance.now();
+    const mapped = this._mapRawPeople(
+      msg.people || [],
+      msg.srcW,
+      msg.srcH,
+      msg.canvasW,
+      msg.canvasH,
+      msg.mirrored
+    );
+    this._updateTracks(mapped, now);
+
+    const inferMs = Number(msg.inferMs) || 25;
+    this.avgInferMs = this.avgInferMs * 0.72 + inferMs * 0.28;
+    // Worker runs off main thread, so a small 18–55ms cooldown keeps GPU cool without lag
+    this.nextAllowedDetectAt = now + Math.max(18, Math.min(55, this.avgInferMs * 0.4));
+    this.busy = false;
   }
 
   // Called on EVERY 60 FPS rAF tick:
@@ -219,13 +285,17 @@ export class BodyDetector {
     const dt = Math.min(0.05, Math.max(0.001, (now - this._lastSmoothAt) / 1000));
     this._lastSmoothAt = now;
 
+    // Watchdog: recover if a worker frame was dropped while browser tab was backgrounded
+    if (this.busy && now - this.busySince > 2500) {
+      this.busy = false;
+    }
+
     // 1. Instant Gyro Pan Compensation across all tracked humans!
     let gyroShiftX = 0;
     if (hasCompass && typeof headingDeg === 'number' && this._lastHeadingDeg !== null) {
       const dDeg = getRelativeAngle(headingDeg, this._lastHeadingDeg);
       if (Math.abs(dDeg) > 0.05 && Math.abs(dDeg) < 28) {
         const hfov = BASE_CAMERA_HFOV_DEG / Math.max(1, zoomFactor);
-        // Panning camera right (+dDeg) moves world targets left (-px)
         gyroShiftX = (-dDeg / hfov) * canvasW * (mirrored ? -1 : 1);
       }
     }
@@ -233,25 +303,18 @@ export class BodyDetector {
       this._lastHeadingDeg = headingDeg;
     }
 
-    // Expire stale tracks past grace period
     this._tracks = this._tracks.filter((tr) => now - tr.lastSeenAt <= TRACK_GRACE_MS);
 
     const smoothK = 1 - Math.exp(-dt * 24);
-    for (const tr of this._tracks) {
-      // Shift both target and display anchors instantly with phone rotation
+    for (let i = 0; i < this._tracks.length; i++) {
+      const tr = this._tracks[i];
       if (gyroShiftX !== 0) {
         shiftBoxX(tr.bodyBox, gyroShiftX);
         shiftBoxX(tr.targetBodyBox, gyroShiftX);
         if (tr.headBox) shiftBoxX(tr.headBox, gyroShiftX);
         if (tr.targetHeadBox) shiftBoxX(tr.targetHeadBox, gyroShiftX);
-        if (tr.kpMap) {
-          for (const key in tr.kpMap) {
-            tr.kpMap[key].x += gyroShiftX;
-          }
-        }
       }
 
-      // Gentle damped velocity extrapolation between AI frames (clamped so it never overshoots!)
       const ageSec = Math.min(0.14, (now - tr.lastSeenAt) / 1000);
       const predX = tr.vx * dt * Math.max(0, 1 - ageSec * 4.5);
       const predY = tr.vy * dt * Math.max(0, 1 - ageSec * 4.5);
@@ -262,19 +325,16 @@ export class BodyDetector {
         tr.targetHeadBox.y += predY;
       }
 
-      // 60 FPS butter-smooth convergence
       lerpBoxInPlace(tr.bodyBox, tr.targetBodyBox, smoothK);
       if (tr.headBox && tr.targetHeadBox) {
         lerpBoxInPlace(tr.headBox, tr.targetHeadBox, smoothK);
       }
     }
 
-    // Rebuild lightweight active targets list
     const activeTargets = this._tracks.map((tr) => ({
       trackId: tr.trackId,
       bodyBox: tr.bodyBox,
       headBox: tr.headBox,
-      kpMap: tr.kpMap,
       score: tr.score,
       isBot: false,
       stickyPlayerId: tr.stickyPlayerId,
@@ -301,7 +361,6 @@ export class BodyDetector {
         trackId: -1,
         bodyBox: { x: cx - bodyW / 2, y: cy - bodyH * 0.42, w: bodyW, h: bodyH },
         headBox: { x: cx - headSize / 2, y: cy - bodyH * 0.42 - headSize * 0.85, w: headSize, h: headSize },
-        kpMap: null,
         score: 1,
         isBot: true,
         botHp: this.botState.hp,
@@ -314,186 +373,93 @@ export class BodyDetector {
     return activeTargets;
   }
 
-  // Adaptive non-blocking AI frame runner:
-  // Runs ONLY ONE lightweight model per tick (interleaving COCO & MoveNet so frames never spike!)
+  // Non-blocking AI frame dispatch (runs off main thread in Web Worker whenever available!)
   maybeDetectFrame(video, canvasW, canvasH, mirrored = false) {
     const now = performance.now();
     if (!this.ready || this.busy || now < this.nextAllowedDetectAt) return;
     if (!video || video.readyState < 2 || video.videoWidth <= 0) return;
 
     this.busy = true;
-    this.frameCounter += 1;
+    this.busySince = now;
 
-    // Interleave strategy:
-    // - Run COCO-SSD on primary frames (fast full/partial/crouched/distant person detection)
-    // - Run MoveNet on its own dedicated frame every 4th tick (only when mobile GPU is fast enough: avgInferMs < 75ms)
-    //   to refine exact head circles & skeleton keypoints without EVER blocking two models back-to-back!
-    const usePoseThisTick =
-      this.poseModel &&
-      (!this.cocoModel || (this.frameCounter % 4 === 0 && this.avgInferMs < 75));
-
-    this._runSingleInference(video, canvasW, canvasH, mirrored, usePoseThisTick);
+    if (this.useWorker && this.worker) {
+      this._dispatchToWorker(video, canvasW, canvasH, mirrored);
+    } else if (this.cocoModel) {
+      this._runMainThreadDetect(video, canvasW, canvasH, mirrored);
+    } else {
+      this.busy = false;
+    }
   }
 
-  async _runSingleInference(video, canvasW, canvasH, mirrored, usePose) {
+  async _dispatchToWorker(video, canvasW, canvasH, mirrored) {
+    try {
+      const { iw, ih } = this._getDownscaledSize(video.videoWidth, video.videoHeight, 300);
+      let bitmap;
+
+      if (this._bitmapResizeSupported) {
+        try {
+          bitmap = await createImageBitmap(video, {
+            resizeWidth: iw,
+            resizeHeight: ih,
+            resizeQuality: 'low',
+          });
+        } catch {
+          this._bitmapResizeSupported = false;
+        }
+      }
+
+      if (!bitmap) {
+        const { source } = this._prepareInferenceCanvas(video, 300);
+        bitmap = await createImageBitmap(source);
+      }
+
+      if (!this.worker || !this.useWorker) {
+        bitmap.close();
+        this.busy = false;
+        return;
+      }
+
+      this.reqId += 1;
+      // Zero-copy ImageBitmap ownership transfer to background AI thread!
+      this.worker.postMessage(
+        {
+          type: 'FRAME',
+          reqId: this.reqId,
+          bitmap,
+          srcW: bitmap.width,
+          srcH: bitmap.height,
+          canvasW,
+          canvasH,
+          mirrored,
+        },
+        [bitmap]
+      );
+    } catch {
+      this.busy = false;
+    }
+  }
+
+  async _runMainThreadDetect(video, canvasW, canvasH, mirrored) {
     const t0 = performance.now();
     try {
-      const { source, srcW, srcH } = this._prepareInferenceInput(video);
-      const tfm = this._getCoverTransform(srcW, srcH, canvasW, canvasH);
-
-      if (usePose && this.poseModel) {
-        const poses = await this.poseModel.estimatePoses(source, {
-          maxPoses: 5,
-          flipHorizontal: false,
-        });
-        const poseDets = this._parsePoses(poses, tfm, canvasW, mirrored);
-        const now = performance.now();
-        if (this.cocoModel && this._tracks.length > 0) {
-          // Refine existing COCO tracks' headboxes & skeletons + add any close-up pose COCO missed
-          this._refineTracksWithPoses(poseDets, now);
-        } else {
-          this._updateTracks(poseDets, now);
+      const { source, srcW, srcH } = this._prepareInferenceCanvas(video, 288);
+      const preds = await this.cocoModel.detect(source, 8, 0.27);
+      const people = [];
+      for (let i = 0; i < preds.length; i++) {
+        if (preds[i].class === 'person' && preds[i].score >= 0.27) {
+          people.push(preds[i]);
         }
-      } else if (this.cocoModel) {
-        const preds = await this.cocoModel.detect(source, 8, 0.28);
-        const cocoDets = [];
-        for (const pred of preds) {
-          if (pred.class !== 'person' || pred.score < 0.28) continue;
-          const [bx, by, bw, bh] = pred.bbox;
-          const p1 = this._mapPoint(bx, by, tfm, canvasW, mirrored);
-          const p2 = this._mapPoint(bx + bw, by + bh, tfm, canvasW, mirrored);
-          const x = Math.min(p1.x, p2.x);
-          const y = Math.min(p1.y, p2.y);
-          const w = Math.abs(p2.x - p1.x);
-          const h = Math.abs(p2.y - p1.y);
-          if (w < 18 || h < 28) continue;
-
-          const headW = Math.min(w * 0.46, h * 0.27);
-          const headH = Math.min(h * 0.22, headW * 1.15);
-          cocoDets.push({
-            bodyBox: { x, y, w, h },
-            headBox: { x: x + (w - headW) / 2, y: y + h * 0.015, w: headW, h: headH },
-            kpMap: null,
-            score: pred.score,
-          });
-        }
-        this._updateTracks(cocoDets, performance.now());
       }
+      const mapped = this._mapRawPeople(people, srcW, srcH, canvasW, canvasH, mirrored);
+      this._updateTracks(mapped, performance.now());
     } catch (err) {
       console.warn('Frame detect error:', err);
     } finally {
       const elapsed = performance.now() - t0;
       this.avgInferMs = this.avgInferMs * 0.72 + elapsed * 0.28;
-      // Leave breathing room between WebGL inference passes so 60fps UI & touch stay silky smooth!
-      const cooldown = Math.max(22, Math.min(95, this.avgInferMs * 0.65));
-      this.nextAllowedDetectAt = performance.now() + cooldown;
+      // Generous GPU breathing gap on main-thread fallback so video & UI never freeze!
+      this.nextAllowedDetectAt = performance.now() + Math.max(55, Math.min(130, this.avgInferMs * 1.1));
       this.busy = false;
-    }
-  }
-
-  _parsePoses(poses, tfm, canvasW, mirrored) {
-    const out = [];
-    for (const pose of poses) {
-      if ((pose.score ?? 1) < 0.22) continue;
-      const kpMap = {};
-      const mappedKps = [];
-
-      for (const kp of pose.keypoints || []) {
-        if ((kp.score ?? 0) < 0.25) continue;
-        const pt = this._mapPoint(kp.x, kp.y, tfm, canvasW, mirrored);
-        const entry = { name: kp.name, x: pt.x, y: pt.y, score: kp.score };
-        kpMap[kp.name] = entry;
-        mappedKps.push(entry);
-      }
-
-      if (mappedKps.length < 3) continue;
-
-      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-      for (const p of mappedKps) {
-        if (p.x < minX) minX = p.x;
-        if (p.y < minY) minY = p.y;
-        if (p.x > maxX) maxX = p.x;
-        if (p.y > maxY) maxY = p.y;
-      }
-
-      const rawW = Math.max(32, maxX - minX);
-      const rawH = Math.max(48, maxY - minY);
-      const padX = rawW * 0.22;
-      const padTop = rawH * 0.14;
-      const padBottom = rawH * 0.08;
-
-      const bodyBox = {
-        x: minX - padX,
-        y: minY - padTop,
-        w: rawW + padX * 2,
-        h: rawH + padTop + padBottom,
-      };
-
-      const headPts = ['nose', 'left_eye', 'right_eye', 'left_ear', 'right_ear']
-        .map((n) => kpMap[n])
-        .filter(Boolean);
-
-      let headBox = null;
-      if (headPts.length > 0) {
-        const avgX = headPts.reduce((s, p) => s + p.x, 0) / headPts.length;
-        const avgY = headPts.reduce((s, p) => s + p.y, 0) / headPts.length;
-
-        let headRadius = Math.max(16, rawW * 0.22);
-        if (kpMap.left_shoulder && kpMap.right_shoulder) {
-          const shoulderSpan = Math.hypot(
-            kpMap.left_shoulder.x - kpMap.right_shoulder.x,
-            kpMap.left_shoulder.y - kpMap.right_shoulder.y
-          );
-          headRadius = Math.max(16, Math.min(shoulderSpan * 0.42, rawH * 0.25));
-        }
-
-        headBox = {
-          x: avgX - headRadius,
-          y: avgY - headRadius * 1.12,
-          w: headRadius * 2,
-          h: headRadius * 2.2,
-        };
-      }
-
-      out.push({ bodyBox, headBox, kpMap, score: pose.score ?? 0.55 });
-    }
-    return out;
-  }
-
-  _refineTracksWithPoses(poseDets, now) {
-    const usedTracks = new Set();
-    for (const p of poseDets) {
-      let bestIdx = -1;
-      let bestOverlap = 0;
-      const pCx = p.bodyBox.x + p.bodyBox.w / 2;
-      const pCy = p.bodyBox.y + p.bodyBox.h / 2;
-
-      for (let i = 0; i < this._tracks.length; i++) {
-        if (usedTracks.has(i)) continue;
-        const tr = this._tracks[i];
-        const iou = boxIoU(p.bodyBox, tr.targetBodyBox);
-        const inside = pointInBox(pCx, pCy, tr.targetBodyBox, 24);
-        const s = iou + (inside ? 0.35 : 0);
-        if (s > 0.3 && s > bestOverlap) {
-          bestOverlap = s;
-          bestIdx = i;
-        }
-      }
-
-      if (bestIdx >= 0) {
-        usedTracks.add(bestIdx);
-        const tr = this._tracks[bestIdx];
-        if (p.headBox) {
-          tr.targetHeadBox = { ...p.headBox };
-          if (!tr.headBox) tr.headBox = { ...p.headBox };
-          tr.poseRefinedAt = now;
-        }
-        tr.kpMap = p.kpMap;
-        tr.lastSeenAt = now;
-      } else {
-        // Close-up person missed by COCO -> add directly as track
-        this._tracks.push(this._createTrack(p, now));
-      }
     }
   }
 
@@ -504,12 +470,10 @@ export class BodyDetector {
       targetBodyBox: { ...det.bodyBox },
       headBox: det.headBox ? { ...det.headBox } : null,
       targetHeadBox: det.headBox ? { ...det.headBox } : null,
-      kpMap: det.kpMap || null,
       vx: 0,
       vy: 0,
       score: det.score,
       lastSeenAt: now,
-      poseRefinedAt: det.kpMap ? now : 0,
       stickyPlayerId: null,
     };
   }
@@ -517,7 +481,8 @@ export class BodyDetector {
   _updateTracks(detections, now) {
     const matchedTrackIdx = new Set();
 
-    for (const det of detections) {
+    for (let d = 0; d < detections.length; d++) {
+      const det = detections[d];
       let bestIdx = -1;
       let bestScore = -1;
       const dCx = det.bodyBox.x + det.bodyBox.w / 2;
@@ -545,25 +510,15 @@ export class BodyDetector {
         const tr = this._tracks[bestIdx];
         const dtSec = Math.max(0.02, (now - tr.lastSeenAt) / 1000);
 
-        // Compute smoothed screen velocity for 60 FPS prediction
         const rawVx = (det.bodyBox.x - tr.targetBodyBox.x) / dtSec;
         const rawVy = (det.bodyBox.y - tr.targetBodyBox.y) / dtSec;
         tr.vx = tr.vx * 0.55 + Math.max(-500, Math.min(500, rawVx)) * 0.45;
         tr.vy = tr.vy * 0.55 + Math.max(-300, Math.min(300, rawVy)) * 0.45;
 
         tr.targetBodyBox = { ...det.bodyBox };
-
-        // Preserve recent MoveNet refined headbox for up to 260ms so COCO box doesn't overwrite exact eyes/nose
-        const hasFreshPoseHead = tr.poseRefinedAt && now - tr.poseRefinedAt < 260 && !det.kpMap;
-        if (!hasFreshPoseHead && det.headBox) {
+        if (det.headBox) {
           tr.targetHeadBox = { ...det.headBox };
           if (!tr.headBox) tr.headBox = { ...det.headBox };
-        }
-        if (det.kpMap) {
-          tr.kpMap = det.kpMap;
-          tr.poseRefinedAt = now;
-        } else if (now - tr.poseRefinedAt > 420) {
-          tr.kpMap = null;
         }
         tr.score = det.score;
         tr.lastSeenAt = now;
@@ -577,14 +532,16 @@ export class BodyDetector {
     const cx = canvasW / 2;
     const cy = canvasH / 2;
 
-    for (const t of this.targets) {
-      if (t.headBox && pointInBox(cx, cy, t.headBox, tolerancePx * 0.75)) {
+    for (let i = 0; i < this.targets.length; i++) {
+      const t = this.targets[i];
+      if (t.headBox && pointInBox(cx, cy, t.headBox, tolerancePx * 0.78)) {
         this.lockState = { locked: true, zone: 'HEAD', target: t };
         return this.lockState;
       }
     }
 
-    for (const t of this.targets) {
+    for (let i = 0; i < this.targets.length; i++) {
+      const t = this.targets[i];
       if (t.bodyBox && pointInBox(cx, cy, t.bodyBox, tolerancePx)) {
         this.lockState = { locked: true, zone: 'BODY', target: t };
         return this.lockState;
@@ -729,7 +686,6 @@ export class BodyDetector {
     const { spatialPlayers, matchedIds } = this._matchPlayersToBodies(w, h, zoomFactor, spatialCtx);
     const lock = this.evaluateCrosshair(w, h, Math.max(15, 25 / zoomFactor));
 
-    // Spatial AR waypoints for friends behind cover, far away, or off-screen
     for (let i = 0; i < spatialPlayers.length; i++) {
       const sp = spatialPlayers[i];
       if (matchedIds.has(sp.player.id)) continue;
@@ -737,7 +693,6 @@ export class BodyDetector {
       drawSpatialWaypoint(ctx, w, h, sp);
     }
 
-    // Detected human bodies + clean minimal user nameplates directly above each head
     for (let i = 0; i < this.targets.length; i++) {
       const t = this.targets[i];
       const isLockedTarget = lock.locked && lock.target === t;
@@ -758,25 +713,6 @@ export class BodyDetector {
 
       if (t.isBot) {
         drawBotSilhouette(ctx, t, accent);
-      }
-
-      if (t.kpMap) {
-        ctx.strokeStyle = isAlly
-          ? 'rgba(34, 197, 94, 0.42)'
-          : isLockedTarget
-            ? 'rgba(255, 70, 85, 0.65)'
-            : 'rgba(255, 255, 255, 0.28)';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        for (let e = 0; e < SKELETON_EDGES.length; e++) {
-          const a = t.kpMap[SKELETON_EDGES[e][0]];
-          const b = t.kpMap[SKELETON_EDGES[e][1]];
-          if (a && b) {
-            ctx.moveTo(a.x, a.y);
-            ctx.lineTo(b.x, b.y);
-          }
-        }
-        ctx.stroke();
       }
 
       drawCornerBrackets(ctx, t.bodyBox, accent, isLockedTarget ? 2 : 1.3);

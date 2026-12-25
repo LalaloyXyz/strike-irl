@@ -1,8 +1,8 @@
 // REAL ARENA v3 — Next-Gen Tactical AR FPS Controller
 // Features: 1st-Person Weapon Viewmodel, Dual Shield+HP, All-Player HP Bars, Bug-Free Timestamp Respawn
 
-import { audio } from './audio.js?v=9';
-import { BodyDetector } from './ai-detector.js?v=9';
+import { audio } from './audio.js?v=11';
+import { BodyDetector } from './ai-detector.js?v=11';
 import {
   GeoTracker,
   formatDistanceThai,
@@ -10,9 +10,9 @@ import {
   getCardinal,
   getDistanceMeters,
   getRelativeAngle,
-} from './geo.js?v=9';
-import { ArenaNetwork, MAX_HP, MAX_SHIELD, RESPAWN_DURATION_MS, resolveShotTarget } from './network.js?v=9';
-import { WeaponViewmodel } from './weapon-view.js?v=9';
+} from './geo.js?v=11';
+import { ArenaNetwork, MAX_HP, MAX_SHIELD, RESPAWN_DURATION_MS, resolveShotTarget } from './network.js?v=11';
+import { WeaponViewmodel } from './weapon-view.js?v=11';
 
 const WEAPONS = {
   rifle: {
