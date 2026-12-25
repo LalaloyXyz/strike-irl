@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0e11" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="description" content="REAL ARENA — เกมยิงปืนโลกจริงผ่านกล้องมือถือ พร้อม AI ตรวจจับร่างกายเพื่อน เรดาร์ GPS และมัลติเพลเยอร์ P2P ออนไลน์ทันที" />
+  <title>REAL ARENA — เกมยิงปืนโลกจริง AR + AI + GPS</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36' fill='none'%3E%3Crect width='36' height='36' rx='8' fill='%230b0e11'/%3E%3Ccircle cx='18' cy='18' r='11' stroke='%23f59e0b' stroke-width='2.5'/%3E%3Ccircle cx='18' cy='18' r='3.5' fill='%23f59e0b'/%3E%3Cpath d='M18 3V8M18 28V33M3 18H8M28 18H33' stroke='%23f59e0b' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=JetBrains+Mono:wght@500;700&family=Prompt:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Leaflet Map CSS -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.min.css" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- ==================== LOBBY / ENTRY SCREEN ==================== -->
+  <main id="lobby-screen" class="screen screen--active" aria-label="หน้าล็อบบี้เกม">
+    <div class="lobby-shell">
+      <header class="lobby-header">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 36 36" fill="none">
+            <circle cx="18" cy="18" r="14" stroke="currentColor" stroke-width="2" />
+            <circle cx="18" cy="18" r="4" fill="currentColor" />
+            <path d="M18 2V9M18 27V34M2 18H9M27 18H34" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+          </svg>
+        </div>
+        <div class="brand-text">
+          <p class="brand-kicker">OPTICAL TACTICAL AR</p>
+          <h1>REAL ARENA</h1>
+        </div>
+      </header>
+
+      <p class="lobby-subtitle">
+        เปลี่ยนสถานที่จริงรอบตัวเป็นสนามรบ — ใช้กล้อง + AI ตรวจจับร่างกายเพื่อน พร้อมเรดาร์ GPS บอกพิกัดแบบเรียลไทม์ เล่นออนไลน์ผ่านมือถือได้ทันที
+      </p>
+
+      <section class="panel lobby-form" aria-label="ตั้งค่าผู้เล่น">
+        <div class="field">
+          <label for="player-name-input">ชื่อเรียก (Callsign)</label>
+          <input
+            id="player-name-input"
+            type="text"
+            maxlength="16"
+            placeholder="เช่น Ghost01, นนท์, บีม"
+            autocomplete="nickname"
+          />
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label for="game-mode-select">โหมดการเล่น</label>
+            <select id="game-mode-select">
+              <option value="ffa">อิสระ (Free-For-All)</option>
+              <option value="tdm">แบ่งทีม (Red vs Blue)</option>
+            </select>
+          </div>
+          <div class="field" id="team-field" hidden>
+            <label for="team-select">เลือกทีม</label>
+            <select id="team-select">
+              <option value="red">ทีมแดง (RED)</option>
+              <option value="blue">ทีมน้ำเงิน (BLUE)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="lobby-actions">
+          <button id="btn-create-room" class="btn btn--primary" type="button">
+            <span>สร้างห้องเล่นกับเพื่อน</span>
+          </button>
+
+          <div class="join-box">
+            <input
+              id="room-code-input"
+              type="text"
+              maxlength="8"
+              placeholder="รหัสห้อง (เช่น A7K9P)"
+              autocapitalize="characters"
+              spellcheck="false"
+            />
+            <button id="btn-join-room" class="btn btn--secondary" type="button">เข้าร่วม</button>
+          </div>
+
+          <button id="btn-solo-mode" class="btn btn--ghost" type="button">
+            ซ้อมยิงเดี่ยว (ทดสอบกล้อง + AI + GPS)
+          </button>
+        </div>
+
+        <div id="lobby-status" class="status-banner" role="status" aria-live="polite" hidden></div>
+      </section>
+
+      <section class="feature-strip" aria-label="ความสามารถหลัก">
+        <article class="feature-item">
+          <span class="feature-tag">AI VISION</span>
+          <p>ตรวจจับศีรษะและลำตัวคนจริงผ่านกล้อง แยกจุดยิง Headshot x2</p>
+        </article>
+        <article class="feature-item">
+          <span class="feature-tag">GPS RADAR</span>
+          <p>แชร์พิกัดจริง ระยะเป็นเมตร และทิศทางเพื่อนบนเรดาร์ + แผนที่สด</p>
+        </article>
+        <article class="feature-item">
+          <span class="feature-tag">P2P DIRECT</span>
+          <p>เชื่อมมือถือหากันโดยตรงด้วยรหัสห้องหรือ QR Code ไม่ต้องตั้งเซิร์ฟเวอร์</p>
+        </article>
+      </section>
+    </div>
+  </main>
+
+  <!-- ==================== AR COMBAT HUD SCREEN ==================== -->
+  <section id="arena-screen" class="screen" aria-label="หน้าจอสนามรบ AR">
+    <!-- Live Camera Feed + AI Tactical Overlay Canvas -->
+    <div id="viewport-stage" class="viewport-stage">
+      <video id="camera-video" autoplay playsinline muted></video>
+      <canvas id="ar-canvas"></canvas>
+
+      <!-- Visual Feedback Layers -->
+      <div id="muzzle-flash" class="muzzle-flash" aria-hidden="true"></div>
+      <div id="damage-vignette" class="damage-vignette" aria-hidden="true"></div>
+      <div id="hit-direction" class="hit-direction" aria-hidden="true"></div>
+    </div>
+
+    <div id="camera-fallback" class="camera-fallback" hidden>
+      <p id="camera-fallback-msg">ไม่สามารถเปิดกล้องได้ — กำลังใช้โหมดจำลองสนามรบ</p>
+      <button id="btn-retry-camera" class="btn btn--secondary btn--sm" type="button">ลองเปิดกล้องอีกครั้ง</button>
+    </div>
+
+    <!-- Center Optical Crosshair -->
+    <div id="crosshair" class="crosshair" aria-hidden="true">
+      <div class="crosshair-ring"></div>
+      <div class="crosshair-tick crosshair-tick--t"></div>
+      <div class="crosshair-tick crosshair-tick--b"></div>
+      <div class="crosshair-tick crosshair-tick--l"></div>
+      <div class="crosshair-tick crosshair-tick--r"></div>
+      <div class="crosshair-dot"></div>
+      <div id="hitmarker" class="hitmarker">
+        <span></span><span></span><span></span><span></span>
+      </div>
+      <div id="lock-label" class="lock-label" hidden>LOCKED</div>
+    </div>
+
+    <!-- Floating Damage / Hit Callout -->
+    <div id="hit-callout" class="hit-callout" aria-live="polite" hidden></div>
+
+    <!-- TOP HUD BAR -->
+    <header class="hud-top">
+      <!-- Mini Tactical GPS Radar (tap to expand full map) -->
+      <button id="btn-open-map" class="radar-widget" type="button" aria-label="เปิดแผนที่ GPS เต็มจอ">
+        <canvas id="radar-canvas" width="160" height="160"></canvas>
+        <span id="radar-range-label" class="radar-meta">50M</span>
+        <span id="gps-badge" class="gps-dot gps-dot--wait" title="สถานะ GPS"></span>
+      </button>
+
+      <!-- Center Compass + Room + AI Status -->
+      <div class="hud-center-top">
+        <div class="compass-strip">
+          <span id="compass-heading" class="mono">000° N</span>
+          <span class="divider"></span>
+          <span id="ai-status-pill" class="ai-pill">AI กำลังโหลด…</span>
+        </div>
+        <div class="room-strip">
+          <span id="hud-room-code" class="mono">SOLO</span>
+          <span id="hud-peer-count" class="peer-count">1 คน</span>
+          <button id="btn-open-invite" class="chip-btn" type="button">ชวนเพื่อน</button>
+          <button id="btn-open-scoreboard" class="chip-btn" type="button">คะแนน</button>
+        </div>
+      </div>
+
+      <!-- Quick Utility Buttons -->
+      <div class="hud-top-right">
+        <button id="btn-compass-perm" class="icon-btn" type="button" title="เปิดเข็มทิศ" aria-label="เปิดเข็มทิศ" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="9" />
+            <polygon points="12,6 15,12 12,18 9,12" fill="currentColor" />
+          </svg>
+        </button>
+        <button id="btn-flip-camera" class="icon-btn" type="button" title="สลับกล้องหน้า/หลัง" aria-label="สลับกล้อง">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M11 19H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5" />
+            <path d="M13 5h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-5" />
+            <circle cx="12" cy="12" r="3" />
+            <path d="m18 22-3-3 3-3" />
+            <path d="m6 2 3 3-3 3" />
+          </svg>
+        </button>
+        <button id="btn-toggle-torch" class="icon-btn" type="button" title="ไฟฉาย" aria-label="เปิดปิดไฟฉาย" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z" />
+          </svg>
+        </button>
+        <button id="btn-exit-arena" class="icon-btn icon-btn--danger" type="button" title="ออกจากห้อง" aria-label="ออกจากห้อง">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+            <polyline points="16 17 21 12 16 7" />
+            <line x1="21" y1="12" x2="9" y2="12" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Kill Feed & Target Lock Strip -->
+    <div id="kill-feed" class="kill-feed" aria-live="polite"></div>
+
+    <!-- Nearby Friends / Target Lock Selector Strip -->
+    <div id="target-strip" class="target-strip" aria-label="ล็อกเป้าเพื่อน"></div>
+
+    <!-- Solo Bot Toggle (visible only in Solo Practice) -->
+    <div id="solo-controls" class="solo-controls" hidden>
+      <button id="btn-toggle-bot" class="chip-btn chip-btn--active" type="button">เป้าจำลอง AR: เปิด</button>
+    </div>
+
+    <!-- BOTTOM COMBAT CONTROLS -->
+    <footer class="hud-bottom">
+      <!-- Left: Health + Coordinates + Weapon Switch -->
+      <div class="hud-stats">
+        <div class="hp-block">
+          <div class="hp-header">
+            <span class="hp-label">HP</span>
+            <span id="hp-value" class="mono">100</span>
+          </div>
+          <div class="hp-track">
+            <div id="hp-fill" class="hp-fill" style="width: 100%"></div>
+          </div>
+        </div>
+
+        <div class="coords-readout mono" id="my-coords-text">GPS: กำลังค้นหาพิกัด…</div>
+
+        <div class="weapon-tabs" role="tablist" aria-label="เลือกอาวุธ">
+          <button class="weapon-tab weapon-tab--active" data-weapon="rifle" type="button">MK-18</button>
+          <button class="weapon-tab" data-weapon="pistol" type="button">VIPER-9</button>
+          <button class="weapon-tab" data-weapon="sniper" type="button">VX-7 2x</button>
+        </div>
+      </div>
+
+      <!-- Right: Ammo + Reload + Big Fire Trigger -->
+      <div class="hud-combat-right">
+        <div class="ammo-cluster">
+          <div class="ammo-readout mono">
+            <span id="ammo-current">30</span><span class="ammo-sep">/</span><span id="ammo-max">30</span>
+          </div>
+          <div class="aux-actions">
+            <button id="btn-zoom" class="aux-btn" type="button" aria-label="ซูมกล้อง">1x</button>
+            <button id="btn-reload" class="aux-btn" type="button" aria-label="รีโหลดกระสุน">รีโหลด</button>
+          </div>
+        </div>
+
+        <button id="btn-fire" class="fire-btn" type="button" aria-label="ยิงปืน">
+          <span class="fire-btn-core">ยิง</span>
+        </button>
+      </div>
+    </footer>
+
+    <!-- ELIMINATED / RESPAWN OVERLAY -->
+    <div id="respawn-overlay" class="respawn-overlay" hidden>
+      <div class="respawn-card">
+        <p class="respawn-tag">ELIMINATED</p>
+        <h2>คุณถูกยิงล้ม!</h2>
+        <p id="killed-by-text" class="respawn-sub">โดย —</p>
+        <div class="respawn-timer mono" id="respawn-countdown">5</div>
+        <p class="respawn-hint">กำลังคืนชีพอัตโนมัติ…</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== EXPANDED GPS MAP MODAL ==================== -->
+  <div id="map-modal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="map-modal-title">
+    <div class="modal-sheet modal-sheet--tall">
+      <div class="modal-header">
+        <div>
+          <h2 id="map-modal-title">เรดาร์และพิกัด GPS เพื่อน</h2>
+          <p id="map-gps-summary" class="modal-sub mono">กำลังรับสัญญาณ GPS…</p>
+        </div>
+        <button id="btn-close-map" class="icon-btn" type="button" aria-label="ปิดแผนที่">✕</button>
+      </div>
+
+      <div id="leaflet-map" class="leaflet-map"></div>
+
+      <div class="map-toolbar">
+        <button id="btn-center-map" class="btn btn--secondary btn--sm" type="button">ตำแหน่งฉัน</button>
+        <button id="btn-ping-location" class="btn btn--primary btn--sm" type="button">ปักหมุดจุดรวมพล</button>
+        <button id="btn-cycle-radar-range" class="btn btn--ghost btn--sm" type="button">ระยะเรดาร์: 50 ม.</button>
+      </div>
+
+      <div id="player-coords-list" class="coords-list"></div>
+    </div>
+  </div>
+
+  <!-- ==================== INVITE / QR MODAL ==================== -->
+  <div id="invite-modal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="invite-modal-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <div>
+          <h2 id="invite-modal-title">ชวนเพื่อนเข้าสนามรบ</h2>
+          <p class="modal-sub">ให้เพื่อนสแกน QR หรือส่งลิงก์ด้านล่างได้เลย</p>
+        </div>
+        <button id="btn-close-invite" class="icon-btn" type="button" aria-label="ปิดหน้าต่างชวนเพื่อน">✕</button>
+      </div>
+
+      <div class="invite-body">
+        <div class="room-code-big mono" id="invite-room-code">-----</div>
+        <div id="qr-container" class="qr-box" aria-label="คิวอาร์โค้ดเข้าร่วมห้อง"></div>
+        <div class="invite-url-row">
+          <input id="invite-url-input" type="text" readonly />
+          <button id="btn-copy-link" class="btn btn--secondary btn--sm" type="button">คัดลอก</button>
+        </div>
+        <button id="btn-share-link" class="btn btn--primary" type="button">แชร์ลิงก์ให้เพื่อน (LINE / Messenger)</button>
+        <p id="invite-feedback" class="invite-feedback" aria-live="polite"></p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== SCOREBOARD MODAL ==================== -->
+  <div id="scoreboard-modal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="scoreboard-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <div>
+          <h2 id="scoreboard-title">ตารางคะแนนสนามรบ</h2>
+          <p id="scoreboard-mode-label" class="modal-sub">Free-For-All</p>
+        </div>
+        <button id="btn-close-scoreboard" class="icon-btn" type="button" aria-label="ปิดตารางคะแนน">✕</button>
+      </div>
+
+      <div id="scoreboard-list" class="scoreboard-list"></div>
+
+      <div class="scoreboard-footer">
+        <button id="btn-reset-scores" class="btn btn--ghost btn--sm" type="button" hidden>รีเซ็ตคะแนน (หัวห้อง)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- External CDN Libraries (Verified 200 OK) -->
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/pose-detection@2.1.3/dist/pose-detection.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js" defer></script>
+
+  <!-- App ES Module Entry -->
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
