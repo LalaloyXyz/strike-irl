@@ -1173,6 +1173,15 @@ input::placeholder {
 }
 
 .hud-icon-btn--active .fs-mini-label { color: var(--bg); }
+
+.hud-icon-btn--flash {
+  background: rgba(245, 158, 11, 0.22);
+  border-color: var(--warn);
+  color: var(--warn);
+}
+
+.hud-icon-btn--flash .fs-mini-label { color: var(--warn); }
+
 .hud-icon-btn--exit { color: rgba(255, 255, 255, 0.75); }
 
 /* ==================== KILL FEED & OTHER PLAYERS HP ==================== */

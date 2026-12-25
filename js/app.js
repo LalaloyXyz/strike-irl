@@ -123,6 +123,7 @@ const btnFullscreen = document.getElementById('btn-fullscreen');
 const btnCompassPerm = document.getElementById('btn-compass-perm');
 const btnFlipCamera = document.getElementById('btn-flip-camera');
 const btnToggleTorch = document.getElementById('btn-toggle-torch');
+const torchModeLabel = document.getElementById('torch-mode-label');
 const btnExitArena = document.getElementById('btn-exit-arena');
 
 const killFeedEl = document.getElementById('kill-feed');
@@ -179,12 +180,18 @@ const btnBackToWaiting = document.getElementById('btn-back-to-waiting');
 const btnResetScores = document.getElementById('btn-reset-scores');
 
 // Runtime State
+const savedTorchMode = localStorage.getItem('realarena_torch_mode');
 const state = {
   inWaiting: false,
   inArena: false,
   facingMode: 'environment',
   stream: null,
-  torchOn: false,
+  torchMode: savedTorchMode === 'fire' || savedTorchMode === 'on' ? savedTorchMode : 'off',
+  torchSupported: false,
+  torchDesiredOn: false,
+  torchAppliedOn: false,
+  torchBusy: false,
+  torchPulseTimeout: null,
   zoomed: false,
   preferredWeapon: 'rifle',
   weaponId: 'rifle',
@@ -742,9 +749,11 @@ function exitArena() {
 async function startCamera(facing = 'environment') {
   stopCamera();
   cameraFallback.hidden = true;
-  state.torchOn = false;
-  btnToggleTorch.hidden = true;
-  btnToggleTorch.classList.remove('hud-icon-btn--active');
+  state.torchSupported = false;
+  state.torchDesiredOn = false;
+  state.torchAppliedOn = false;
+  btnToggleTorch.hidden = facing === 'user';
+  syncTorchUI();
 
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     showCameraFallback('เบราว์เซอร์ไม่รองรับกล้อง (ต้องเปิดผ่าน HTTPS) — ใช้โหมดเป้าจำลองแทนได้');
@@ -812,8 +821,13 @@ async function startCamera(facing = 'environment') {
 
     const track = stream.getVideoTracks()[0];
     const caps = track?.getCapabilities?.();
-    if (caps && caps.torch) {
-      btnToggleTorch.hidden = false;
+    state.torchSupported = Boolean(caps && caps.torch);
+    btnToggleTorch.hidden = facing === 'user';
+    syncTorchUI();
+
+    if (state.torchMode === 'on' && state.torchSupported) {
+      state.torchDesiredOn = true;
+      _syncHardwareTorch();
     }
   } catch (err) {
     console.warn('Camera error:', err);
@@ -822,6 +836,12 @@ async function startCamera(facing = 'environment') {
 }
 
 function stopCamera() {
+  clearTimeout(state.torchPulseTimeout);
+  state.torchPulseTimeout = null;
+  state.torchDesiredOn = false;
+  state.torchAppliedOn = false;
+  state.torchBusy = false;
+  state.torchSupported = false;
   if (state.stream) {
     state.stream.getTracks().forEach((t) => t.stop());
     state.stream = null;
@@ -837,15 +857,83 @@ function showCameraFallback(msg) {
   }
 }
 
-async function toggleTorch() {
+function syncTorchUI() {
+  if (!btnToggleTorch) return;
+  const m = state.torchMode;
+  btnToggleTorch.classList.toggle('hud-icon-btn--flash', m === 'fire');
+  btnToggleTorch.classList.toggle('hud-icon-btn--active', m === 'on');
+  if (torchModeLabel) {
+    torchModeLabel.textContent = m === 'fire' ? 'FIRE' : m === 'on' ? 'ON' : 'OFF';
+  }
+}
+
+async function _syncHardwareTorch() {
+  if (state.torchBusy) return;
   const track = state.stream?.getVideoTracks()?.[0];
-  if (!track) return;
+  if (!track || typeof track.applyConstraints !== 'function') return;
+
+  state.torchBusy = true;
   try {
-    state.torchOn = !state.torchOn;
-    await track.applyConstraints({ advanced: [{ torch: state.torchOn }] });
-    btnToggleTorch.classList.toggle('hud-icon-btn--active', state.torchOn);
+    while (state.torchAppliedOn !== state.torchDesiredOn) {
+      const target = state.torchDesiredOn;
+      await track.applyConstraints({ advanced: [{ torch: target }] });
+      state.torchAppliedOn = target;
+      state.torchSupported = true;
+    }
   } catch {
-    state.torchOn = false;
+    state.torchSupported = false;
+    state.torchAppliedOn = false;
+    state.torchDesiredOn = false;
+  } finally {
+    state.torchBusy = false;
+  }
+}
+
+// Blink real rear-camera LED flashlight ON -> OFF on every shot when Fire-Flash mode is active!
+function triggerShotFlash(weaponId) {
+  if (state.torchMode !== 'fire' || state.facingMode === 'user') return;
+  if (!state.stream) return;
+
+  clearTimeout(state.torchPulseTimeout);
+  state.torchDesiredOn = true;
+  _syncHardwareTorch();
+
+  const pulseMs = weaponId === 'sniper' ? 105 : weaponId === 'pistol' ? 75 : 65;
+  state.torchPulseTimeout = setTimeout(() => {
+    state.torchDesiredOn = state.torchMode === 'on';
+    _syncHardwareTorch();
+  }, pulseMs);
+}
+
+async function toggleTorch() {
+  // Cycle cleanly: OFF -> FIRE (flash on shoot!) -> ON (steady light) -> OFF
+  const order = ['off', 'fire', 'on'];
+  const next = order[(order.indexOf(state.torchMode) + 1) % order.length];
+  state.torchMode = next;
+  localStorage.setItem('realarena_torch_mode', next);
+  clearTimeout(state.torchPulseTimeout);
+  syncTorchUI();
+
+  if (next === 'fire') {
+    state.torchDesiredOn = false;
+    await _syncHardwareTorch();
+    // Quick confirmation blink (also probes hardware support if getCapabilities didn't advertise torch)
+    triggerShotFlash('pistol');
+    pushKillFeed(
+      state.torchSupported
+        ? 'โหมดแฟลชตอนยิง: เปิด (ยิงแล้วไฟแฟลชจะกะพริบ)'
+        : 'โหมดแฟลชตอนยิง: เปิด (หากเครื่องรองรับไฟแฟลชจะกะพริบตอนยิง)'
+    );
+  } else if (next === 'on') {
+    state.torchDesiredOn = true;
+    await _syncHardwareTorch();
+    pushKillFeed(
+      state.torchSupported ? 'ไฟฉาย: เปิดค้าง' : 'เบราว์เซอร์นี้ไม่รองรับการเปิดไฟฉายกล้อง'
+    );
+  } else {
+    state.torchDesiredOn = false;
+    await _syncHardwareTorch();
+    pushKillFeed('ไฟแฟลช: ปิด');
   }
 }
 
@@ -1125,9 +1213,10 @@ function fireWeapon() {
   state.ammo[state.weaponId] -= 1;
   updateAmmoUI();
 
-  // Instant zero-reflow audio, 60fps weapon recoil/muzzle flash, haptic & crosshair bloom
+  // Instant zero-reflow audio, 60fps weapon recoil/muzzle flash, hardware LED flash pulse, haptic & bloom
   audio.playShot(w.id);
   weaponView.triggerShot();
+  triggerShotFlash(w.id);
   triggerCrosshairBloom();
   if (navigator.vibrate) {
     navigator.vibrate(w.id === 'sniper' ? 45 : 16);

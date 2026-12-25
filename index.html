@@ -16,7 +16,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Prompt:wght@400;500;600&display=swap" rel="stylesheet" />
 
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.min.css" />
-  <link rel="stylesheet" href="styles.css?v=10" />
+  <link rel="stylesheet" href="styles.css?v=12" />
 </head>
 <body>
   <!-- ==================== LOBBY SCREEN ==================== -->
@@ -303,10 +303,11 @@
             <polygon points="12,6 15,12 12,18 9,12" fill="currentColor" />
           </svg>
         </button>
-        <button id="btn-toggle-torch" class="hud-icon-btn" type="button" title="ไฟฉาย" aria-label="ไฟฉาย" hidden>
+        <button id="btn-toggle-torch" class="hud-icon-btn hud-icon-btn--fs" type="button" title="โหมดแฟลช (ปิด / แฟลชตอนยิง / เปิดค้าง)" aria-label="สลับโหมดแฟลชตอนยิง">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z" />
           </svg>
+          <span id="torch-mode-label" class="fs-mini-label mono">OFF</span>
         </button>
         <button id="btn-exit-arena" class="hud-icon-btn hud-icon-btn--exit" type="button" title="ออก" aria-label="ออกจากเกม">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -484,6 +485,6 @@
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js" defer></script>
 
   <!-- App Entry -->
-  <script type="module" src="js/app.js?v=11"></script>
+  <script type="module" src="js/app.js?v=12"></script>
 </body>
 </html>
