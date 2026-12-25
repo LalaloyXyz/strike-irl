@@ -1,7 +1,7 @@
 // Serverless WebRTC P2P Multiplayer via PeerJS
 // Authoritative Host-Star Topology + Shield/Armor + Bug-Free Timestamp Respawn Sync
 
-import { getBearingDegrees, getDistanceMeters, getRelativeAngle } from './geo.js?v=11';
+import { getBearingDegrees, getDistanceMeters, getRelativeAngle } from './geo.js?v=13';
 
 const PEER_PREFIX = 'realarena-v1-';
 const ROOM_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -464,15 +464,22 @@ export class ArenaNetwork {
 
     if (type === 'RESPAWN_REQUEST') {
       const p = this.players[senderId];
-      if (!p || p.hp > 0) return;
+      if (!p) return;
+      if (p.hp > 0) {
+        // Host already respawned this player — re-send STATE_SYNC immediately so client unlocks!
+        this._sendStateTo(conn);
+        return;
+      }
       const deadline = this.respawnDeadlines.get(senderId) || 0;
-      if (Date.now() >= deadline - 150) {
+      if (!deadline || Date.now() >= deadline - 350) {
         this.respawnDeadlines.delete(senderId);
         p.hp = MAX_HP;
         p.shield = MAX_SHIELD;
         p.respawnRemainingMs = 0;
         p.killedBy = '';
         this._broadcastState();
+      } else {
+        this._sendStateTo(conn);
       }
       return;
     }
@@ -637,8 +644,13 @@ export class ArenaNetwork {
   requestRespawn() {
     if (this.isSolo || this.isHost) {
       const me = this.players[this.myId];
+      if (!me) return;
+      if (me.hp > 0) {
+        this._emitState();
+        return;
+      }
       const deadline = this.respawnDeadlines.get(this.myId) || 0;
-      if (me && me.hp <= 0 && Date.now() >= deadline - 150) {
+      if (!deadline || Date.now() >= deadline - 350) {
         this.respawnDeadlines.delete(this.myId);
         me.hp = MAX_HP;
         me.shield = MAX_SHIELD;
@@ -649,7 +661,9 @@ export class ArenaNetwork {
       return;
     }
     if (this.hostConn && this.hostConn.open) {
-      this.hostConn.send({ type: 'RESPAWN_REQUEST' });
+      try {
+        this.hostConn.send({ type: 'RESPAWN_REQUEST' });
+      } catch {}
     }
   }
 
@@ -783,20 +797,30 @@ export class ArenaNetwork {
     }
   }
 
-  _broadcastState() {
+  _buildSnapshot() {
     const now = Date.now();
     for (const [pid, deadline] of this.respawnDeadlines.entries()) {
       if (this.players[pid] && this.players[pid].hp <= 0) {
         this.players[pid].respawnRemainingMs = Math.max(0, deadline - now);
       }
     }
-
-    const snapshot = {
+    return {
       matchMode: this.matchMode,
       matchState: this.matchState,
       players: this.players,
       pings: this.pings,
     };
+  }
+
+  _sendStateTo(conn) {
+    if (!conn || !conn.open) return;
+    try {
+      conn.send({ type: 'STATE_SYNC', payload: this._buildSnapshot() });
+    } catch {}
+  }
+
+  _broadcastState() {
+    const snapshot = this._buildSnapshot();
     this._broadcast({ type: 'STATE_SYNC', payload: snapshot });
     this._emitState();
   }

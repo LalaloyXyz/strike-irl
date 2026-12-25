@@ -1,7 +1,7 @@
 // Zero-Freeze Real-Time AI Human Detection (Off-Main-Thread Web Worker + Safe Fallback)
 // + 60 FPS Gyro-Compensated Predictive Tracker + Bearing & Apparent-Height Spatial Fusion
 
-import { formatDistanceThai, getBearingDegrees, getDistanceMeters, getRelativeAngle } from './geo.js?v=11';
+import { formatDistanceThai, getBearingDegrees, getDistanceMeters, getRelativeAngle } from './geo.js?v=13';
 
 const BASE_CAMERA_HFOV_DEG = 64;
 const BASE_CAMERA_VFOV_DEG = 58;
@@ -778,8 +778,7 @@ export class BodyDetector {
         const tw = ctx.measureText(tagText).width + 14;
         const tx = Math.max(8, Math.min(w - tw - 8, clampedX - tw / 2));
         ctx.fillStyle = 'rgba(9, 9, 11, 0.78)';
-        ctx.beginPath();
-        ctx.roundRect(tx, clampedY - 21, tw, 19, 99);
+        roundedRectPath(ctx, tx, clampedY - 21, tw, 19, 9.5);
         ctx.fill();
         ctx.fillStyle = accent;
         ctx.textAlign = 'left';
@@ -789,6 +788,21 @@ export class BodyDetector {
 
     return lock;
   }
+}
+
+function roundedRectPath(ctx, x, y, w, h, r) {
+  const rad = Math.max(0, Math.min(r, w / 2, h / 2));
+  ctx.beginPath();
+  if (typeof ctx.roundRect === 'function') {
+    ctx.roundRect(x, y, w, h, rad);
+    return;
+  }
+  ctx.moveTo(x + rad, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rad);
+  ctx.arcTo(x + w, y + h, x, y + h, rad);
+  ctx.arcTo(x, y + h, x, y, rad);
+  ctx.arcTo(x, y, x + w, y, rad);
+  ctx.closePath();
 }
 
 function drawFloatingUserNameplate(
@@ -814,8 +828,7 @@ function drawFloatingUserNameplate(
   ctx.fillStyle = 'rgba(9, 9, 11, 0.8)';
   ctx.strokeStyle = isLocked ? accent : 'rgba(255, 255, 255, 0.14)';
   ctx.lineWidth = isLocked ? 1.4 : 1;
-  ctx.beginPath();
-  ctx.roundRect(x - 7, topY, barW + 14, boxH, 9);
+  roundedRectPath(ctx, x - 7, topY, barW + 14, boxH, 9);
   ctx.fill();
   ctx.stroke();
 
@@ -896,8 +909,7 @@ function drawSpatialWaypoint(ctx, w, h, sp) {
   ctx.fillStyle = 'rgba(9, 9, 11, 0.78)';
   ctx.strokeStyle = accent;
   ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.roundRect(rx, ry, tw, 23, 99);
+  roundedRectPath(ctx, rx, ry, tw, 23, 11.5);
   ctx.fill();
   ctx.stroke();
 
@@ -937,8 +949,7 @@ function drawBotSilhouette(ctx, target, color) {
   ctx.strokeStyle = flashing ? '#ff4655' : color;
   ctx.lineWidth = 1.6;
 
-  ctx.beginPath();
-  ctx.roundRect(bodyBox.x, bodyBox.y, bodyBox.w, bodyBox.h, 14);
+  roundedRectPath(ctx, bodyBox.x, bodyBox.y, bodyBox.w, bodyBox.h, 14);
   ctx.fill();
   ctx.stroke();
 

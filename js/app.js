@@ -1,8 +1,8 @@
 // REAL ARENA v3 — Next-Gen Tactical AR FPS Controller
 // Features: 1st-Person Weapon Viewmodel, Dual Shield+HP, All-Player HP Bars, Bug-Free Timestamp Respawn
 
-import { audio } from './audio.js?v=11';
-import { BodyDetector } from './ai-detector.js?v=11';
+import { audio } from './audio.js?v=13';
+import { BodyDetector } from './ai-detector.js?v=13';
 import {
   GeoTracker,
   formatDistanceThai,
@@ -10,9 +10,9 @@ import {
   getCardinal,
   getDistanceMeters,
   getRelativeAngle,
-} from './geo.js?v=11';
-import { ArenaNetwork, MAX_HP, MAX_SHIELD, RESPAWN_DURATION_MS, resolveShotTarget } from './network.js?v=11';
-import { WeaponViewmodel } from './weapon-view.js?v=11';
+} from './geo.js?v=13';
+import { ArenaNetwork, MAX_HP, MAX_SHIELD, RESPAWN_DURATION_MS, resolveShotTarget } from './network.js?v=13';
+import { WeaponViewmodel } from './weapon-view.js?v=13';
 
 const WEAPONS = {
   rifle: {
@@ -152,6 +152,7 @@ const killedByText = document.getElementById('killed-by-text');
 const respawnCountdownEl = document.getElementById('respawn-countdown');
 const respawnRingProgress = document.getElementById('respawn-ring-progress');
 const respawnHintText = document.getElementById('respawn-hint-text');
+const btnForceRespawn = document.getElementById('btn-force-respawn');
 
 // Modals
 const mapModal = document.getElementById('map-modal');
@@ -197,15 +198,17 @@ const state = {
   weaponId: 'rifle',
   ammo: { rifle: 30, pistol: 12, sniper: 5 },
   reloading: false,
+  reloadingStartedAt: 0,
   reloadTimeoutId: null,
   lastShotAt: 0,
   manualTargetId: null,
   myHp: MAX_HP,
   myShield: MAX_SHIELD,
-  // Bug-free timestamp-based respawn tracking
+  // Independent bulletproof timestamp respawn tracking (never freezes even if rAF pauses!)
   respawnActive: false,
   respawnEndAt: 0,
   respawnDurationMs: RESPAWN_DURATION_MS,
+  respawnIntervalId: null,
   lastRespawnReqAt: 0,
   rafId: null,
   lastRadarDrawAt: 0,
@@ -217,6 +220,7 @@ const state = {
   lastPipWeaponId: '',
   autoFireId: null,
   lastPointerFireAt: 0,
+  lastTouchFireAt: 0,
   roomState: {
     roomCode: 'SOLO',
     isHost: true,
@@ -360,16 +364,17 @@ const network = new ArenaNetwork({
       if (state.inArena) {
         if (me.hp <= 0) {
           stopAutoFire();
-          const rem = me.respawnRemainingMs > 0 ? me.respawnRemainingMs : RESPAWN_DURATION_MS;
           if (!state.respawnActive) {
+            const rem = me.respawnRemainingMs > 0 ? me.respawnRemainingMs : RESPAWN_DURATION_MS;
             startRespawnCountdown(me.killedBy || 'คู่ต่อสู้', rem);
-          } else {
-            const expectedEnd = Date.now() + rem;
-            if (Math.abs(expectedEnd - state.respawnEndAt) > 700) {
+          } else if (me.respawnRemainingMs > 0) {
+            // Only pull deadline earlier if Host says less time remains — NEVER reset back to 5.0s!
+            const expectedEnd = Date.now() + me.respawnRemainingMs;
+            if (expectedEnd < state.respawnEndAt - 500) {
               state.respawnEndAt = expectedEnd;
             }
           }
-        } else if (wasDead || state.respawnActive) {
+        } else if (wasDead || state.respawnActive || !respawnOverlay.hidden) {
           finishRespawnLocally();
         }
       }
@@ -599,6 +604,10 @@ function enterWaitingRoom() {
 function returnToWaitingRoomLocally() {
   state.inArena = false;
   state.respawnActive = false;
+  clearInterval(state.respawnIntervalId);
+  state.respawnIntervalId = null;
+  respawnOverlay.hidden = true;
+  if (btnForceRespawn) btnForceRespawn.hidden = true;
   stopAutoFire();
   clearTimeout(state.reloadTimeoutId);
   if (state.rafId) {
@@ -676,8 +685,11 @@ async function enterArena({ showInviteOnStart = false }) {
   state.myShield = MAX_SHIELD;
   state.manualTargetId = null;
   state.reloading = false;
+  state.reloadingStartedAt = 0;
   state.respawnActive = false;
   state.respawnEndAt = 0;
+  clearInterval(state.respawnIntervalId);
+  state.respawnIntervalId = null;
   clearTimeout(state.reloadTimeoutId);
 
   state.ammo = {
@@ -689,6 +701,7 @@ async function enterArena({ showInviteOnStart = false }) {
   updateMyVitals(MAX_HP, MAX_SHIELD);
   hudKdBadge.textContent = '0K / 0D';
   respawnOverlay.hidden = true;
+  if (btnForceRespawn) btnForceRespawn.hidden = true;
 
   lobbyScreen.classList.remove('screen--active');
   waitingScreen.classList.remove('screen--active');
@@ -710,12 +723,12 @@ async function enterArena({ showInviteOnStart = false }) {
     geo.startCompass(false);
   }
 
-  await startCamera(state.facingMode);
-  detector.init();
-
   resizeArCanvas();
   weaponView.resize();
   startGameLoop();
+
+  await startCamera(state.facingMode);
+  detector.init();
 
   if (showInviteOnStart && !state.roomState.isSolo) {
     openInviteModal();
@@ -726,6 +739,8 @@ function exitArena() {
   state.inWaiting = false;
   state.inArena = false;
   state.respawnActive = false;
+  clearInterval(state.respawnIntervalId);
+  state.respawnIntervalId = null;
   state.lastTargetStripSig = '';
   state.lastLockSig = '';
   stopAutoFire();
@@ -945,42 +960,58 @@ function resizeArCanvas() {
 }
 
 function startGameLoop() {
+  if (state.rafId) {
+    cancelAnimationFrame(state.rafId);
+    state.rafId = null;
+  }
+
   const tick = (now) => {
     if (!state.inArena) return;
+    // Always schedule next frame FIRST so a transient error can NEVER freeze the game loop!
+    state.rafId = requestAnimationFrame(tick);
 
     const zoomFactor = state.zoomed ? 1.85 : 1;
     const isMirrored = state.facingMode === 'user';
 
-    // 1. 60 FPS Gyro-Compensated & Velocity-Predicted Box Smoothing (ZERO pan stutter between AI frames!)
-    detector.step60Fps(now, arCanvas.width, arCanvas.height, geo.heading, geo.hasCompass, zoomFactor, isMirrored);
+    let lock = detector.lockState;
+    try {
+      // 1. 60 FPS Gyro-Compensated & Velocity-Predicted Box Smoothing
+      detector.step60Fps(now, arCanvas.width, arCanvas.height, geo.heading, geo.hasCompass, zoomFactor, isMirrored);
 
-    // 2. Non-blocking Adaptive AI Inference (interleaved COCO + MoveNet, never blocks 60 FPS!)
-    detector.maybeDetectFrame(cameraVideo, arCanvas.width, arCanvas.height, isMirrored);
+      // 2. Non-blocking Adaptive AI Inference (Off-Main-Thread Worker)
+      detector.maybeDetectFrame(cameraVideo, arCanvas.width, arCanvas.height, isMirrored);
 
-    // 3. Render AR overlay + real-world spatial user nameplates with smooth interpolated GPS
-    const rs = state.roomState;
-    const me = rs.players[rs.myId];
-    const spatialCtx = !rs.isSolo
-      ? {
-          myId: rs.myId,
-          myTeam: me?.team,
-          matchMode: rs.matchMode,
-          myGps: geo.coords,
-          myHeading: geo.heading,
-          hasCompass: geo.hasCompass,
-          manualTargetId: state.manualTargetId,
-          mirrored: isMirrored,
-          players: rs.players,
-          getGps: (p) => geo.getInterpolatedGps(p, now),
-        }
-      : null;
+      // 3. Render AR overlay + real-world spatial user nameplates with smooth interpolated GPS
+      const rs = state.roomState;
+      const me = rs.players[rs.myId];
+      const spatialCtx = !rs.isSolo
+        ? {
+            myId: rs.myId,
+            myTeam: me?.team,
+            matchMode: rs.matchMode,
+            myGps: geo.coords,
+            myHeading: geo.heading,
+            hasCompass: geo.hasCompass,
+            manualTargetId: state.manualTargetId,
+            mirrored: isMirrored,
+            players: rs.players,
+            getGps: (p) => geo.getInterpolatedGps(p, now),
+          }
+        : null;
 
-    const lock = detector.renderOverlay(arCanvas, zoomFactor, spatialCtx);
+      lock = detector.renderOverlay(arCanvas, zoomFactor, spatialCtx);
+    } catch (err) {
+      console.warn('AR overlay tick error:', err);
+    }
 
-    // 4. Render 1st-Person Animated Photorealistic Weapon Viewmodel (Zero reflow, pre-baked shadows!)
-    weaponView.render(now);
+    // 4. Render 1st-Person Animated Photorealistic Weapon Viewmodel
+    try {
+      weaponView.render(now);
+    } catch (err) {
+      console.warn('Weapon render error:', err);
+    }
 
-    // 5. Dirty-Checked Crosshair & Trigger Lock State (ZERO redundant DOM writes at 60 FPS!)
+    // 5. Dirty-Checked Crosshair & Trigger Lock State
     const isLocked = Boolean(lock?.locked);
     const isHead = isLocked && lock.zone === 'HEAD';
     const matchedName = lock?.target?.matchedPlayer?.name || '';
@@ -1008,46 +1039,65 @@ function startGameLoop() {
       }
     }
 
-    // 6. Render Mini Tactical Radar + Scrolling Compass Ribbon at ~25 FPS (40ms) to save GPU fillrate
+    // 6. Render Mini Tactical Radar + Scrolling Compass Ribbon at ~25 FPS (40ms)
     if (now - state.lastRadarDrawAt >= 40) {
       state.lastRadarDrawAt = now;
-      geo.renderMiniRadar(radarCanvas, rs.myId, me?.team, rs.matchMode, rs.players, rs.pings);
-      geo.renderCompassTape(compassTapeCanvas, rs.myId, me?.team, rs.matchMode, rs.players, rs.pings);
+      try {
+        const rs = state.roomState;
+        const me = rs.players[rs.myId];
+        geo.renderMiniRadar(radarCanvas, rs.myId, me?.team, rs.matchMode, rs.players, rs.pings);
+        geo.renderCompassTape(compassTapeCanvas, rs.myId, me?.team, rs.matchMode, rs.players, rs.pings);
+      } catch (err) {
+        console.warn('Radar render error:', err);
+      }
     }
 
-    // 7. Bug-Free Smooth Timestamp Respawn Countdown Tick
+    // 7. Smooth Timestamp Respawn Countdown Tick (backed up by independent 100ms interval!)
     if (state.respawnActive) {
       tickRespawnCountdown();
     }
-
-    state.rafId = requestAnimationFrame(tick);
   };
 
   state.rafId = requestAnimationFrame(tick);
 }
 
-// ==================== BUG-FREE TIMESTAMP RESPAWN SYSTEM ====================
+// ==================== BULLETPROOF INDEPENDENT RESPAWN SYSTEM ====================
 function startRespawnCountdown(killerName, durationMs = RESPAWN_DURATION_MS) {
-  const safeDuration = Math.max(1000, Number(durationMs) || RESPAWN_DURATION_MS);
+  const safeDuration = Math.max(1000, Math.min(10000, Number(durationMs) || RESPAWN_DURATION_MS));
+  stopAutoFire();
   killedByText.textContent = `โดย ${killerName || 'คู่ต่อสู้'}`;
   respawnHintText.textContent = 'กำลังคืนชีพอัตโนมัติพร้อมเกราะเต็ม…';
 
-  // Never restart an already-active countdown unless expired
   if (!state.respawnActive) {
     state.respawnActive = true;
     state.respawnDurationMs = safeDuration;
     state.respawnEndAt = Date.now() + safeDuration;
     state.lastRespawnReqAt = 0;
+    if (btnForceRespawn) btnForceRespawn.hidden = true;
   }
 
   respawnOverlay.hidden = false;
   tickRespawnCountdown();
+
+  // Independent 100ms timer so respawn countdown NEVER freezes even if rAF or WebGL stalls!
+  if (!state.respawnIntervalId) {
+    state.respawnIntervalId = setInterval(() => {
+      if (!state.inArena || !state.respawnActive) {
+        clearInterval(state.respawnIntervalId);
+        state.respawnIntervalId = null;
+        return;
+      }
+      tickRespawnCountdown();
+    }, 100);
+  }
 }
 
 function tickRespawnCountdown() {
+  if (!state.respawnActive) return;
   const now = Date.now();
-  const remMs = Math.max(0, state.respawnEndAt - now);
-  const progress = Math.max(0, Math.min(1, remMs / state.respawnDurationMs));
+  const diffMs = state.respawnEndAt - now;
+  const remMs = Math.max(0, diffMs);
+  const progress = Math.max(0, Math.min(1, remMs / Math.max(1000, state.respawnDurationMs)));
 
   respawnCountdownEl.textContent = (remMs / 1000).toFixed(1);
   if (respawnRingProgress) {
@@ -1055,22 +1105,51 @@ function tickRespawnCountdown() {
   }
 
   if (remMs <= 0) {
+    const overdueMs = -diffMs;
     respawnHintText.textContent = 'กำลังซิงก์การคืนชีพ…';
-    if (now - state.lastRespawnReqAt >= 550) {
+
+    // Repeatedly request authoritative respawn / state re-sync from Host
+    if (now - state.lastRespawnReqAt >= 500) {
       state.lastRespawnReqAt = now;
       network.requestRespawn();
+    }
+
+    // Show 1-tap manual fallback button if sync takes > 1.2s
+    if (overdueMs >= 1200 && btnForceRespawn) {
+      btnForceRespawn.hidden = false;
+    }
+
+    // Auto-failsafe: if Host packet was dropped/delayed > 2.6s past 0.0s, never trap player dead!
+    if (overdueMs >= 2600) {
+      network.requestRespawn();
+      finishRespawnLocally();
     }
   }
 }
 
 function finishRespawnLocally() {
+  clearInterval(state.respawnIntervalId);
+  state.respawnIntervalId = null;
   state.respawnActive = false;
   state.respawnEndAt = 0;
   respawnOverlay.hidden = true;
-  // Refill current weapon mag on respawn
+  if (btnForceRespawn) btnForceRespawn.hidden = true;
+
+  // Always restore local HP/Shield & clear any stuck reload so player can shoot immediately!
+  updateMyVitals(MAX_HP, MAX_SHIELD);
+  const me = state.roomState?.players?.[state.roomState?.myId];
+  if (me && me.hp <= 0) {
+    me.hp = MAX_HP;
+    me.shield = MAX_SHIELD;
+    me.respawnRemainingMs = 0;
+  }
+
   const w = WEAPONS[state.weaponId];
   state.ammo[state.weaponId] = w.maxAmmo;
   state.reloading = false;
+  state.reloadingStartedAt = 0;
+  clearTimeout(state.reloadTimeoutId);
+  btnReload.textContent = 'รีโหลด';
   weaponView.cancelReload();
   updateAmmoUI();
   pushKillFeed('คืนชีพพร้อมเกราะเต็ม 100 HP / 50 SHIELD!');
@@ -1079,9 +1158,11 @@ function finishRespawnLocally() {
 // ==================== WEAPONS & SHOOTING ====================
 function selectWeapon(id) {
   if (!WEAPONS[id]) return;
+  stopAutoFire();
   clearTimeout(state.reloadTimeoutId);
   state.weaponId = id;
   state.reloading = false;
+  state.reloadingStartedAt = 0;
   btnReload.textContent = 'รีโหลด';
   activeWeaponNameEl.textContent = WEAPONS[id].name;
 
@@ -1170,18 +1251,24 @@ function reloadWeapon() {
 
   stopAutoFire();
   state.reloading = true;
-  audio.playReload();
-  weaponView.triggerReload(w.reloadMs);
-  updateAmmoUI();
+  state.reloadingStartedAt = performance.now();
   btnReload.textContent = 'รีโหลด…';
 
+  // Schedule completion FIRST so audio/VFX errors can NEVER leave reloading stuck true!
   clearTimeout(state.reloadTimeoutId);
   state.reloadTimeoutId = setTimeout(() => {
     state.ammo[state.weaponId] = w.maxAmmo;
     state.reloading = false;
+    state.reloadingStartedAt = 0;
     btnReload.textContent = 'รีโหลด';
     updateAmmoUI();
   }, w.reloadMs);
+
+  audio.playReload();
+  try {
+    weaponView.triggerReload(w.reloadMs);
+  } catch {}
+  updateAmmoUI();
 }
 
 let bloomTimeout = null;
@@ -1196,13 +1283,21 @@ function triggerCrosshairBloom() {
 let muzzleTimeout = null;
 function fireWeapon() {
   if (!state.inArena || state.myHp <= 0 || state.respawnActive) return;
-  audio.unlock();
 
   const w = WEAPONS[state.weaponId];
   const now = performance.now();
-  if (now - state.lastShotAt < w.cooldownMs) return;
 
+  // Watchdog: auto-clear any stuck reload older than 3.5s
+  if (state.reloading && now - state.reloadingStartedAt > 3500) {
+    state.reloading = false;
+    state.ammo[state.weaponId] = w.maxAmmo;
+    btnReload.textContent = 'รีโหลด';
+    updateAmmoUI();
+  }
+
+  if (now - state.lastShotAt < w.cooldownMs) return;
   if (state.reloading) return;
+
   if (state.ammo[state.weaponId] <= 0) {
     audio.playEmptyClick();
     reloadWeapon();
@@ -1213,14 +1308,20 @@ function fireWeapon() {
   state.ammo[state.weaponId] -= 1;
   updateAmmoUI();
 
-  // Instant zero-reflow audio, 60fps weapon recoil/muzzle flash, hardware LED flash pulse, haptic & bloom
+  // Safe audio, 60fps weapon recoil/muzzle flash, hardware LED flash pulse, haptic & bloom
   audio.playShot(w.id);
-  weaponView.triggerShot();
-  triggerShotFlash(w.id);
+  try {
+    weaponView.triggerShot();
+  } catch {}
+  try {
+    triggerShotFlash(w.id);
+  } catch {}
   triggerCrosshairBloom();
-  if (navigator.vibrate) {
-    navigator.vibrate(w.id === 'sniper' ? 45 : 16);
-  }
+  try {
+    if (navigator.vibrate) {
+      navigator.vibrate(w.id === 'sniper' ? 45 : 16);
+    }
+  } catch {}
   muzzleFlash.classList.add('muzzle-flash--active');
   clearTimeout(muzzleTimeout);
   muzzleTimeout = setTimeout(() => muzzleFlash.classList.remove('muzzle-flash--active'), 55);
@@ -1594,20 +1695,42 @@ function bindEvents() {
 
   btnFullscreen.addEventListener('click', toggleFullscreen);
 
+  // Universal mobile + desktop fire trigger (works on iOS Safari, Android Chrome, Samsung Internet & in-app browsers)
+  btnFire.addEventListener(
+    'touchstart',
+    (e) => {
+      e.preventDefault();
+      state.lastTouchFireAt = performance.now();
+      startAutoFire();
+    },
+    { passive: false }
+  );
+  btnFire.addEventListener('touchend', stopAutoFire, { passive: true });
+  btnFire.addEventListener('touchcancel', stopAutoFire, { passive: true });
+
   btnFire.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'touch' && performance.now() - state.lastTouchFireAt < 400) return;
     e.preventDefault();
     state.lastPointerFireAt = performance.now();
     startAutoFire();
   });
   btnFire.addEventListener('pointerup', stopAutoFire);
   btnFire.addEventListener('pointercancel', stopAutoFire);
-  btnFire.addEventListener('pointerleave', stopAutoFire);
   window.addEventListener('blur', stopAutoFire);
+
   btnFire.addEventListener('click', (e) => {
     e.preventDefault();
-    if (performance.now() - state.lastPointerFireAt < 250) return;
+    const now = performance.now();
+    if (now - state.lastTouchFireAt < 450 || now - state.lastPointerFireAt < 350) return;
     fireWeapon();
   });
+
+  if (btnForceRespawn) {
+    btnForceRespawn.addEventListener('click', () => {
+      network.requestRespawn();
+      finishRespawnLocally();
+    });
+  }
 
   btnReload.addEventListener('click', reloadWeapon);
   btnZoom.addEventListener('click', () => setZoom(!state.zoomed));
