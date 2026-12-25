@@ -1,8 +1,8 @@
 // REAL ARENA v3 — Next-Gen Tactical AR FPS Controller
 // Features: 1st-Person Weapon Viewmodel, Dual Shield+HP, All-Player HP Bars, Bug-Free Timestamp Respawn
 
-import { audio } from './audio.js?v=5';
-import { BodyDetector } from './ai-detector.js?v=5';
+import { audio } from './audio.js?v=6';
+import { BodyDetector } from './ai-detector.js?v=6';
 import {
   GeoTracker,
   formatDistanceThai,
@@ -10,14 +10,14 @@ import {
   getCardinal,
   getDistanceMeters,
   getRelativeAngle,
-} from './geo.js?v=5';
-import { ArenaNetwork, MAX_HP, MAX_SHIELD, RESPAWN_DURATION_MS, resolveShotTarget } from './network.js?v=5';
-import { WeaponViewmodel } from './weapon-view.js?v=5';
+} from './geo.js?v=6';
+import { ArenaNetwork, MAX_HP, MAX_SHIELD, RESPAWN_DURATION_MS, resolveShotTarget } from './network.js?v=6';
+import { WeaponViewmodel } from './weapon-view.js?v=6';
 
 const WEAPONS = {
   rifle: {
     id: 'rifle',
-    name: 'MK-18 PULSE',
+    name: 'MK-18',
     maxAmmo: 30,
     pips: 15,
     bodyDmg: 25,
@@ -28,7 +28,7 @@ const WEAPONS = {
   },
   pistol: {
     id: 'pistol',
-    name: 'VIPER-9 TAC',
+    name: 'Viper-9',
     maxAmmo: 12,
     pips: 12,
     bodyDmg: 30,
@@ -39,7 +39,7 @@ const WEAPONS = {
   },
   sniper: {
     id: 'sniper',
-    name: 'VX-7 PRECISION',
+    name: 'VX-7',
     maxAmmo: 5,
     pips: 5,
     bodyDmg: 60,
@@ -143,7 +143,7 @@ const ammoPipsEl = document.getElementById('ammo-pips');
 const btnZoom = document.getElementById('btn-zoom');
 const btnReload = document.getElementById('btn-reload');
 const btnFire = document.getElementById('btn-fire');
-const weaponTabs = Array.from(document.querySelectorAll('.weapon-tab'));
+const weaponTabs = Array.from(document.querySelectorAll('.w-btn'));
 
 const respawnOverlay = document.getElementById('respawn-overlay');
 const killedByText = document.getElementById('killed-by-text');
@@ -276,12 +276,12 @@ function syncFullscreenUI() {
     if (compressIcon) compressIcon.hidden = !active;
   });
 
-  btnFullscreen?.classList.toggle('icon-btn--active', active);
+  btnFullscreen?.classList.toggle('hud-icon-btn--active', active);
   const hudFsLabel = btnFullscreen?.querySelector('.fs-mini-label');
   if (hudFsLabel) hudFsLabel.textContent = active ? 'EXIT' : 'FULL';
 
   [btnLobbyFullscreen, btnWaitingFullscreen].forEach((btn) => {
-    btn?.classList.toggle('fs-pill-btn--active', active);
+    btn?.classList.toggle('ghost-pill--active', active);
     const label = btn?.querySelector('span');
     if (label) label.textContent = active ? 'ออกเต็มจอ' : 'เต็มจอ';
   });
@@ -290,8 +290,8 @@ function syncFullscreenUI() {
 // ==================== SUBSYSTEMS ====================
 const detector = new BodyDetector({
   onStatus: (text, isReady) => {
-    aiStatusPill.textContent = isReady ? 'AI LOCK READY' : text;
-    aiStatusPill.classList.toggle('ai-pill--ready', Boolean(isReady));
+    aiStatusPill.textContent = isReady ? 'AI พร้อม' : text;
+    aiStatusPill.classList.toggle('meta-status--ready', Boolean(isReady));
   },
 });
 
@@ -466,7 +466,7 @@ function getPlayerProfile() {
 
 function showLobbyStatus(msg, isError = false) {
   lobbyStatus.textContent = msg;
-  lobbyStatus.classList.toggle('status-banner--error', isError);
+  lobbyStatus.classList.toggle('inline-notice--error', isError);
   lobbyStatus.hidden = false;
 }
 
@@ -480,7 +480,7 @@ async function handleCreateRoom() {
   audio.unlock();
   const profile = getPlayerProfile();
   setLobbyBusy(true);
-  showLobbyStatus('กำลังสร้างห้อง P2P ออนไลน์…');
+  showLobbyStatus('กำลังสร้างห้อง…');
 
   try {
     await geo.startCompass(true).catch(() => {});
@@ -530,9 +530,9 @@ async function handleSoloMode() {
   state.soloKills = 0;
   detector.setBotEnabled(true);
   btnToggleBot.textContent = 'เป้า AR: เปิด';
-  btnToggleBot.classList.add('chip-btn--active');
+  btnToggleBot.classList.add('hud-pill-btn--active');
   await enterArena({ showInviteOnStart: false });
-  pushKillFeed('โหมดซ้อมยิง — เล็งคนจริงหรือเป้า AR แล้วกดยิง!');
+  pushKillFeed('โหมดซ้อมยิง — เล็งคนจริงหรือเป้า AR แล้วกดยิง');
 }
 
 // ==================== PRE-MATCH WAITING ROOM ====================
@@ -550,10 +550,8 @@ function enterWaitingRoom() {
   waitingScreen.classList.add('screen--active');
   syncFullscreenUI();
 
-  // Start GPS early while waiting so everyone locks GPS before clicking Start!
   geo.startGps();
 
-  // Render QR code directly inside Waiting Room
   waitingQrBox.innerHTML = '';
   if (typeof window.qrcode === 'function') {
     const qr = window.qrcode(0, 'M');
@@ -588,30 +586,25 @@ function renderWaitingRoom() {
   });
 
   waitingRoomCode.textContent = rs.roomCode || '-----';
-  waitingModeLabel.textContent =
-    rs.matchMode === 'tdm' ? 'TEAM DEATHMATCH // RED VS BLUE' : 'FREE-FOR-ALL // STAGING';
+  waitingModeLabel.textContent = rs.matchMode === 'tdm' ? 'แบ่งทีม (Red / Blue)' : 'อิสระ (Free-For-All)';
   waitingPlayerCount.textContent = `${players.length} คน`;
 
-  // Sync Host Start button vs Guest waiting indicator
   btnStartMatch.hidden = !rs.isHost;
   waitingGuestNote.hidden = rs.isHost;
   if (rs.isHost) {
-    btnStartMatch.textContent = `เริ่มเกมเลย (${players.length} คน)`;
+    btnStartMatch.textContent = `เริ่มเกม (${players.length} คน)`;
   }
 
-  // Team switch button only in TDM
   btnWaitingSwitchTeam.hidden = rs.matchMode !== 'tdm';
 
-  // Sync active weapon chips
   waitingWeaponBtns.forEach((btn) => {
-    btn.classList.toggle('chip-btn--active', btn.dataset.waitingWeapon === state.preferredWeapon);
+    btn.classList.toggle('seg-btn--active', btn.dataset.waitingWeapon === state.preferredWeapon);
   });
 
-  // Render live joined players roster
   waitingPlayersList.innerHTML = '';
   players.forEach((p) => {
     const isMe = p.id === rs.myId;
-    const wName = WEAPONS[p.weaponId]?.name || 'MK-18 PULSE';
+    const wName = WEAPONS[p.weaponId]?.name || 'MK-18';
     const hasGps = Boolean(isMe ? geo.coords : p.gps);
     const initial = (p.name || 'P').trim().charAt(0).toUpperCase();
     const teamClass =
@@ -628,15 +621,15 @@ function renderWaitingRoom() {
       <div class="waiting-player-info">
         <div class="waiting-name-line">
           <span class="waiting-name">${escapeHtml(p.name)}</span>
-          ${p.isHost ? '<span class="badge-pill badge-pill--host">HOST</span>' : ''}
-          ${isMe ? '<span class="badge-pill badge-pill--me">คุณ</span>' : ''}
+          ${p.isHost ? '<span class="tag-subtle tag-host">หัวห้อง</span>' : ''}
+          ${isMe ? '<span class="tag-subtle">คุณ</span>' : ''}
         </div>
         <div class="waiting-sub-line">
           <span class="mono">${escapeHtml(wName)}</span>
-          ${rs.matchMode === 'tdm' ? `<span>· ${p.team === 'blue' ? 'ทีมน้ำเงิน' : 'ทีมแดง'}</span>` : ''}
+          ${rs.matchMode === 'tdm' ? ` · ${p.team === 'blue' ? 'ทีมน้ำเงิน' : 'ทีมแดง'}` : ''}
         </div>
       </div>
-      <span class="gps-ready-pill${hasGps ? ' gps-ready-pill--ok' : ''}">${hasGps ? 'GPS พร้อม' : 'รอ GPS…'}</span>
+      <span class="gps-state-dot${hasGps ? ' gps-state-dot--ok' : ''}">${hasGps ? 'GPS' : 'รอ GPS'}</span>
     `;
     waitingPlayersList.appendChild(row);
   });
@@ -722,7 +715,7 @@ async function startCamera(facing = 'environment') {
   cameraFallback.hidden = true;
   state.torchOn = false;
   btnToggleTorch.hidden = true;
-  btnToggleTorch.classList.remove('icon-btn--active');
+  btnToggleTorch.classList.remove('hud-icon-btn--active');
 
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     showCameraFallback('เบราว์เซอร์ไม่รองรับกล้อง (ต้องเปิดผ่าน HTTPS) — ใช้โหมดเป้าจำลองแทนได้');
@@ -782,7 +775,7 @@ async function toggleTorch() {
   try {
     state.torchOn = !state.torchOn;
     await track.applyConstraints({ advanced: [{ torch: state.torchOn }] });
-    btnToggleTorch.classList.toggle('icon-btn--active', state.torchOn);
+    btnToggleTorch.classList.toggle('hud-icon-btn--active', state.torchOn);
   } catch {
     state.torchOn = false;
   }
@@ -839,7 +832,7 @@ function startGameLoop() {
     const matchedName = lock?.target?.matchedPlayer?.name;
     crosshair.classList.toggle('crosshair--locked', isLocked);
     crosshair.classList.toggle('crosshair--headshot', isHead);
-    btnFire.classList.toggle('fire-btn--locked', isLocked);
+    btnFire.classList.toggle('fire-trigger--locked', isLocked);
 
     if (isLocked) {
       if (matchedName) {
@@ -927,7 +920,7 @@ function selectWeapon(id) {
   activeWeaponNameEl.textContent = WEAPONS[id].name;
 
   weaponTabs.forEach((tab) => {
-    tab.classList.toggle('weapon-tab--active', tab.dataset.weapon === id);
+    tab.classList.toggle('w-btn--active', tab.dataset.weapon === id);
   });
 
   weaponView.cancelReload();
@@ -943,8 +936,8 @@ function setZoom(enabled) {
   viewportStage.style.setProperty('--zoom-scale', state.zoomed ? '1.85' : '1');
   scopeOverlay.hidden = !state.zoomed;
   weaponView.setAds(state.zoomed);
-  btnZoom.textContent = state.zoomed ? 'ADS 2x' : 'ADS 1x';
-  btnZoom.classList.toggle('aux-btn--active', state.zoomed);
+  btnZoom.textContent = state.zoomed ? '2x' : '1x';
+  btnZoom.classList.toggle('hud-pill-btn--active', state.zoomed);
 }
 
 function updateAmmoUI() {
@@ -1405,7 +1398,7 @@ function bindEvents() {
     const next = !detector.botEnabled;
     detector.setBotEnabled(next);
     btnToggleBot.textContent = `เป้า AR: ${next ? 'เปิด' : 'ปิด'}`;
-    btnToggleBot.classList.toggle('chip-btn--active', next);
+    btnToggleBot.classList.toggle('hud-pill-btn--active', next);
     renderTargetStrip();
   });
 

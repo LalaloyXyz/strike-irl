@@ -2,7 +2,7 @@
 // Combines MoveNet MultiPose (or COCO-SSD fallback) with GPS + Compass camera projection
 // to snap each friend's exact username, distance, Shield & HP bar directly above their head!
 
-import { formatDistanceThai, getBearingDegrees, getDistanceMeters, getRelativeAngle } from './geo.js?v=5';
+import { formatDistanceThai, getBearingDegrees, getDistanceMeters, getRelativeAngle } from './geo.js?v=6';
 
 const SKELETON_EDGES = [
   ['left_shoulder', 'right_shoulder'],

@@ -3,48 +3,39 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#070a0e" />
+  <meta name="theme-color" content="#09090b" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="mobile-web-app-capable" content="yes" />
-  <meta name="description" content="REAL ARENA — เกมยิงปืนโลกจริงผ่านกล้องมือถือ พร้อมโมเดลปืน 1st-Person, AI ตรวจจับร่างกาย, แถบเลือดผู้เล่นทุกคน, เรดาร์ GPS และ P2P ออนไลน์" />
-  <title>REAL ARENA — Next-Gen Tactical AR FPS</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36' fill='none'%3E%3Crect width='36' height='36' rx='8' fill='%23070a0e'/%3E%3Ccircle cx='18' cy='18' r='11' stroke='%23f59e0b' stroke-width='2.5'/%3E%3Ccircle cx='18' cy='18' r='3.5' fill='%23f59e0b'/%3E%3Cpath d='M18 3V8M18 28V33M3 18H8M28 18H33' stroke='%23f59e0b' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <meta name="description" content="REAL ARENA — Real-world AR camera shooter with AI body detection and live GPS multiplayer." />
+  <title>REAL ARENA</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36' fill='none'%3E%3Crect width='36' height='36' rx='10' fill='%2309090b'/%3E%3Ccircle cx='18' cy='18' r='9' stroke='%23fafafa' stroke-width='2'/%3E%3Ccircle cx='18' cy='18' r='2.5' fill='%23ff4655'/%3E%3C/svg%3E" />
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=JetBrains+Mono:wght@500;700&family=Prompt:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Prompt:wght@400;500;600&display=swap" rel="stylesheet" />
 
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.min.css" />
-  <link rel="stylesheet" href="styles.css?v=5" />
+  <link rel="stylesheet" href="styles.css?v=6" />
 </head>
 <body>
-  <!-- ==================== LOBBY / DEPLOYMENT SCREEN ==================== -->
-  <main id="lobby-screen" class="screen screen--active" aria-label="หน้าล็อบบี้เกม">
-    <div class="lobby-shell">
-      <header class="lobby-header">
-        <div class="brand-lockup">
-          <div class="brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 36 36" fill="none">
-              <circle cx="18" cy="18" r="13" stroke="currentColor" stroke-width="2" />
-              <circle cx="18" cy="18" r="3.5" fill="currentColor" />
-              <path d="M18 2V9M18 27V34M2 18H9M27 18H34" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-            </svg>
-          </div>
-          <div class="brand-text">
-            <p class="brand-kicker">TACTICAL AR COMBAT</p>
-            <h1>REAL ARENA</h1>
-          </div>
+  <!-- ==================== LOBBY SCREEN ==================== -->
+  <main id="lobby-screen" class="screen screen--active" aria-label="หน้าหลัก">
+    <div class="sheet-shell">
+      <header class="app-header">
+        <div class="app-brand">
+          <span class="brand-dot" aria-hidden="true"></span>
+          <h1>REAL ARENA</h1>
         </div>
 
-        <button id="btn-lobby-fullscreen" class="fs-pill-btn" type="button" title="โหมดเต็มจอ" aria-label="เปิดโหมดเต็มจอ">
-          <svg class="fs-icon-expand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <button id="btn-lobby-fullscreen" class="ghost-pill" type="button" title="เต็มจอ" aria-label="เปิดโหมดเต็มจอ">
+          <svg class="fs-icon-expand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <polyline points="15 3 21 3 21 9" />
             <polyline points="9 21 3 21 3 15" />
             <line x1="21" y1="3" x2="14" y2="10" />
             <line x1="3" y1="21" x2="10" y2="14" />
           </svg>
-          <svg class="fs-icon-compress" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" hidden>
+          <svg class="fs-icon-compress" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" hidden>
             <polyline points="4 14 10 14 10 20" />
             <polyline points="20 10 14 10 14 4" />
             <line x1="14" y1="10" x2="21" y2="3" />
@@ -54,132 +45,107 @@
         </button>
       </header>
 
-      <p class="lobby-subtitle">
-        เปลี่ยนโลกจริงรอบตัวเป็นสนามรบ FPS — โมเดลปืนสมจริง + ป้ายชื่อและแถบเลือดลอยบนหัวเพื่อนตามตำแหน่งจริง + เรดาร์ GPS
+      <p class="lead-copy">
+        เกมยิงปืนโลกจริงผ่านกล้อง พร้อม AI จับร่างกายและแชร์พิกัด GPS กับเพื่อน
       </p>
 
-      <section class="panel lobby-form" aria-label="ตั้งค่าผู้เล่นและอาวุธ">
-        <div class="panel-header-bar">
-          <span class="mono">OPERATOR DEPLOYMENT</span>
-          <span class="mono status-tag-ready">● ONLINE READY</span>
-        </div>
-
+      <section class="surface lobby-card" aria-label="ตั้งค่าการเล่น">
         <div class="field">
-          <label for="player-name-input">ชื่อเรียก (CALLSIGN)</label>
+          <label for="player-name-input">ชื่อผู้เล่น</label>
           <input
             id="player-name-input"
             type="text"
             maxlength="16"
-            placeholder="เช่น Ghost01, นนท์, บีม"
+            placeholder="ใส่ชื่อเรียกของคุณ"
             autocomplete="nickname"
           />
         </div>
 
         <div class="field-row">
           <div class="field">
-            <label for="game-mode-select">โหมดการรบ</label>
+            <label for="game-mode-select">โหมด</label>
             <select id="game-mode-select">
               <option value="ffa">อิสระ (Free-For-All)</option>
-              <option value="tdm">แบ่งทีม (Red vs Blue)</option>
+              <option value="tdm">แบ่งทีม (Red / Blue)</option>
             </select>
           </div>
           <div class="field" id="team-field" hidden>
-            <label for="team-select">ฝ่าย / ทีม</label>
+            <label for="team-select">ทีม</label>
             <select id="team-select">
-              <option value="red">ทีมแดง (ALPHA RED)</option>
-              <option value="blue">ทีมน้ำเงิน (BRAVO BLUE)</option>
+              <option value="red">ทีมแดง</option>
+              <option value="blue">ทีมน้ำเงิน</option>
             </select>
           </div>
         </div>
 
-        <!-- Interactive Primary Loadout Cards with Real Weapon Renders -->
         <div class="field">
-          <label>คลังอาวุธเริ่มต้น (LOADOUT)</label>
-          <div class="loadout-grid" role="radiogroup" aria-label="เลือกอาวุธเริ่มต้น">
+          <label>อาวุธ</label>
+          <div class="loadout-grid" role="radiogroup" aria-label="เลือกอาวุธ">
             <button type="button" class="loadout-card loadout-card--active" data-lobby-weapon="rifle">
-              <img class="weapon-thumb" src="assets/weapon-rifle.webp?v=4" alt="MK-18 Pulse Rifle" />
-              <span class="loadout-code mono">MK-18</span>
-              <span class="loadout-role">ไรเฟิลจู่โจม</span>
-              <span class="loadout-stat mono">25/55 · 30R</span>
+              <img class="weapon-thumb" src="assets/weapon-rifle.webp?v=4" alt="MK-18" />
+              <span class="loadout-name">MK-18</span>
+              <span class="loadout-meta mono">30 นัด</span>
             </button>
             <button type="button" class="loadout-card" data-lobby-weapon="pistol">
-              <img class="weapon-thumb" src="assets/weapon-pistol.webp?v=4" alt="Viper-9 Tactical Pistol" />
-              <span class="loadout-code mono">VIPER-9</span>
-              <span class="loadout-role">ปืนพกไว</span>
-              <span class="loadout-stat mono">30/65 · 12R</span>
+              <img class="weapon-thumb" src="assets/weapon-pistol.webp?v=4" alt="Viper-9" />
+              <span class="loadout-name">Viper-9</span>
+              <span class="loadout-meta mono">12 นัด</span>
             </button>
             <button type="button" class="loadout-card" data-lobby-weapon="sniper">
-              <img class="weapon-thumb" src="assets/weapon-sniper.webp?v=4" alt="VX-7 Marksman 2x" />
-              <span class="loadout-code mono">VX-7 2X</span>
-              <span class="loadout-role">มาร์คสแมน</span>
-              <span class="loadout-stat mono">60/100 · 5R</span>
+              <img class="weapon-thumb" src="assets/weapon-sniper.webp?v=4" alt="VX-7" />
+              <span class="loadout-name">VX-7</span>
+              <span class="loadout-meta mono">5 นัด · 2x</span>
             </button>
           </div>
         </div>
 
-        <div class="lobby-actions">
-          <button id="btn-create-room" class="btn btn--primary btn--tac" type="button">
-            <span>สร้างห้องเล่นกับเพื่อน</span>
+        <div class="action-stack">
+          <button id="btn-create-room" class="btn btn--primary" type="button">
+            สร้างห้องเล่นกับเพื่อน
           </button>
 
-          <div class="join-box">
+          <div class="join-row">
             <input
               id="room-code-input"
               type="text"
               maxlength="8"
-              placeholder="รหัสห้อง (เช่น A7K9P)"
+              placeholder="กรอกรหัสห้อง"
               autocapitalize="characters"
               spellcheck="false"
             />
-            <button id="btn-join-room" class="btn btn--secondary" type="button">เข้าร่วม</button>
+            <button id="btn-join-room" class="btn btn--subtle" type="button">เข้าร่วม</button>
           </div>
 
-          <button id="btn-solo-mode" class="btn btn--ghost" type="button">
-            ซ้อมยิงเดี่ยว (ทดสอบปืน + AI + GPS)
+          <button id="btn-solo-mode" class="btn btn--text" type="button">
+            ซ้อมยิงเดี่ยว
           </button>
         </div>
 
-        <div id="lobby-status" class="status-banner" role="status" aria-live="polite" hidden></div>
-      </section>
-
-      <section class="feature-strip" aria-label="ความสามารถหลัก">
-        <article class="feature-item">
-          <span class="feature-tag">01 // 1ST-PERSON WEAPONS</span>
-          <p>โมเดลปืน 3 แบบมีแรงดีด ปลอกกระสุนกระเด็น แสงปากกระบอก และอนิเมชันรีโหลด</p>
-        </article>
-        <article class="feature-item">
-          <span class="feature-tag">02 // LIVE SHIELD &amp; HP</span>
-          <p>แถบเกราะ + แถบเลือดของตัวเองและผู้เล่นทุกคน พร้อมแถบเลือดลอยบนหัวเป้าหมาย</p>
-        </article>
-        <article class="feature-item">
-          <span class="feature-tag">03 // GPS &amp; AI BODY LOCK</span>
-          <p>ตรวจจับศีรษะและลำตัวคนจริงผ่านกล้อง + เรดาร์และเข็มทิศระบุพิกัดเพื่อนสด</p>
-        </article>
+        <div id="lobby-status" class="inline-notice" role="status" aria-live="polite" hidden></div>
       </section>
     </div>
   </main>
 
-  <!-- ==================== PRE-MATCH WAITING ROOM SCREEN ==================== -->
-  <section id="waiting-screen" class="screen" aria-label="ห้องรอผู้เล่นก่อนเริ่มเกม">
-    <div class="waiting-shell">
-      <header class="waiting-header">
-        <div class="waiting-room-meta">
-          <p class="brand-kicker" id="waiting-mode-label">FREE-FOR-ALL // STAGING</p>
-          <div class="waiting-code-row">
-            <span class="waiting-code-prefix">ห้อง</span>
+  <!-- ==================== PRE-MATCH WAITING ROOM ==================== -->
+  <section id="waiting-screen" class="screen" aria-label="ห้องรอผู้เล่น">
+    <div class="sheet-shell">
+      <header class="app-header">
+        <div class="waiting-title-group">
+          <span id="waiting-mode-label" class="caption">Free-For-All</span>
+          <div class="waiting-code-wrap">
             <h2 id="waiting-room-code" class="mono">-----</h2>
           </div>
         </div>
 
-        <div class="waiting-header-actions">
-          <button id="btn-waiting-fullscreen" class="fs-pill-btn" type="button" title="โหมดเต็มจอ" aria-label="เปิดโหมดเต็มจอ">
-            <svg class="fs-icon-expand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <div class="header-actions">
+          <button id="btn-waiting-fullscreen" class="ghost-pill" type="button" title="เต็มจอ" aria-label="เปิดโหมดเต็มจอ">
+            <svg class="fs-icon-expand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
               <polyline points="15 3 21 3 21 9" />
               <polyline points="9 21 3 21 3 15" />
               <line x1="21" y1="3" x2="14" y2="10" />
               <line x1="3" y1="21" x2="10" y2="14" />
             </svg>
-            <svg class="fs-icon-compress" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" hidden>
+            <svg class="fs-icon-compress" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" hidden>
               <polyline points="4 14 10 14 10 20" />
               <polyline points="20 10 14 10 14 4" />
               <line x1="14" y1="10" x2="21" y2="3" />
@@ -187,98 +153,84 @@
             </svg>
             <span>เต็มจอ</span>
           </button>
-          <button id="btn-leave-waiting" class="icon-btn icon-btn--danger" type="button" title="ออกจากห้อง" aria-label="ออกจากห้อง">✕</button>
+          <button id="btn-leave-waiting" class="circle-btn" type="button" title="ออกจากห้อง" aria-label="ออกจากห้อง">✕</button>
         </div>
       </header>
 
-      <!-- Live Joined Players Roster -->
-      <section class="panel waiting-roster-panel" aria-label="รายชื่อผู้เล่นในห้อง">
-        <div class="panel-header-bar">
-          <span class="mono">OPERATORS IN ROOM</span>
-          <span id="waiting-player-count" class="mono status-tag-ready">1 คน</span>
+      <section class="surface waiting-roster" aria-label="ผู้เล่นในห้อง">
+        <div class="section-head">
+          <span>ผู้เล่นในห้อง</span>
+          <span id="waiting-player-count" class="mono muted">1 คน</span>
         </div>
 
         <div id="waiting-players-list" class="waiting-players-list"></div>
 
-        <!-- Quick Weapon & Team Switcher while waiting -->
-        <div class="waiting-config-bar">
-          <div class="waiting-weapon-row" aria-label="เปลี่ยนอาวุธก่อนเริ่ม">
-            <button type="button" class="chip-btn chip-btn--active" data-waiting-weapon="rifle">MK-18</button>
-            <button type="button" class="chip-btn" data-waiting-weapon="pistol">VIPER-9</button>
-            <button type="button" class="chip-btn" data-waiting-weapon="sniper">VX-7 2X</button>
+        <div class="waiting-controls-row">
+          <div class="seg-group" aria-label="เปลี่ยนอาวุธ">
+            <button type="button" class="seg-btn seg-btn--active" data-waiting-weapon="rifle">MK-18</button>
+            <button type="button" class="seg-btn" data-waiting-weapon="pistol">Viper-9</button>
+            <button type="button" class="seg-btn" data-waiting-weapon="sniper">VX-7</button>
           </div>
-          <button id="btn-waiting-switch-team" class="chip-btn" type="button" hidden>สลับทีม (RED ⇄ BLUE)</button>
+          <button id="btn-waiting-switch-team" class="seg-btn" type="button" hidden>สลับทีม</button>
         </div>
       </section>
 
-      <!-- Built-In Invite & QR Card -->
-      <section class="panel waiting-invite-panel" aria-label="ชวนเพื่อนเข้าห้อง">
-        <div class="waiting-invite-top">
-          <div id="waiting-qr-box" class="qr-box qr-box--sm" aria-label="QR Code ชวนเพื่อน"></div>
-          <div class="waiting-invite-info">
-            <p class="waiting-invite-title">ชวนเพื่อนเข้าห้องนี้</p>
-            <p class="waiting-invite-desc">ให้เพื่อนสแกน QR หรือกดส่งลิงก์ด้านล่าง รายชื่อเพื่อนจะเด้งขึ้นทันทีที่เข้ามา</p>
-            <div class="waiting-invite-btns">
-              <button id="btn-waiting-copy" class="btn btn--secondary btn--sm" type="button">คัดลอกลิงก์</button>
+      <section class="surface waiting-invite" aria-label="เชิญเพื่อน">
+        <div class="invite-compact">
+          <div id="waiting-qr-box" class="qr-box qr-box--sm" aria-label="QR Code"></div>
+          <div class="invite-compact-copy">
+            <p class="invite-title">ชวนเพื่อนเข้าร่วม</p>
+            <p class="invite-desc">สแกน QR หรือส่งลิงก์ให้เพื่อน รายชื่อจะขึ้นด้านบนทันที</p>
+            <div class="invite-compact-btns">
+              <button id="btn-waiting-copy" class="btn btn--subtle btn--sm" type="button">คัดลอก</button>
               <button id="btn-waiting-share" class="btn btn--primary btn--sm" type="button">แชร์ลิงก์</button>
             </div>
-            <p id="waiting-copy-feedback" class="invite-feedback" aria-live="polite"></p>
+            <p id="waiting-copy-feedback" class="copy-note" aria-live="polite"></p>
           </div>
         </div>
       </section>
 
-      <!-- Start Match Footer -->
       <footer class="waiting-footer">
-        <button id="btn-start-match" class="btn btn--primary btn--tac waiting-start-btn" type="button">
-          เริ่มเกมเลย (START MATCH)
+        <button id="btn-start-match" class="btn btn--primary btn--lg" type="button">
+          เริ่มเกม
         </button>
-        <div id="waiting-guest-note" class="waiting-guest-note" hidden>
+        <div id="waiting-guest-note" class="waiting-status-pill" hidden>
           <span class="pulse-dot"></span>
-          <span>รอหัวห้องกดเริ่มเกม… (เตรียมเปิดกล้องและ GPS)</span>
+          <span>รอหัวห้องกดเริ่มเกม…</span>
         </div>
       </footer>
     </div>
   </section>
 
   <!-- ==================== AR COMBAT HUD SCREEN ==================== -->
-  <section id="arena-screen" class="screen" aria-label="หน้าจอสนามรบ AR">
-    <!-- Live Camera Feed + AI Tactical Overlay Canvas -->
+  <section id="arena-screen" class="screen" aria-label="สนามรบ">
     <div id="viewport-stage" class="viewport-stage">
       <video id="camera-video" autoplay playsinline muted></video>
       <canvas id="ar-canvas"></canvas>
 
-      <!-- Visual Combat Feedback Layers -->
       <div id="muzzle-flash" class="muzzle-flash" aria-hidden="true"></div>
       <div id="damage-vignette" class="damage-vignette" aria-hidden="true"></div>
       <div id="hit-direction" class="hit-direction" aria-hidden="true"></div>
     </div>
 
-    <!-- First-Person 3D-Style Animated Weapon Viewmodel Canvas -->
+    <!-- 1st-Person Weapon Layer -->
     <canvas id="weapon-canvas" class="weapon-canvas" aria-hidden="true"></canvas>
 
-    <!-- Subtle Optical Helmet Visor Frame & Sniper Scope Overlay -->
-    <div class="visor-frame" aria-hidden="true">
-      <span class="visor-corner visor-corner--tl"></span>
-      <span class="visor-corner visor-corner--tr"></span>
-      <span class="visor-corner visor-corner--bl"></span>
-      <span class="visor-corner visor-corner--br"></span>
-    </div>
+    <!-- Minimal Sniper Scope Overlay (only when zoomed) -->
     <div id="scope-overlay" class="scope-overlay" aria-hidden="true" hidden>
       <div class="scope-line scope-line--h"></div>
       <div class="scope-line scope-line--v"></div>
       <div class="scope-ring"></div>
-      <span class="scope-tag mono">OPTIC 2.0X // BALLISTIC</span>
     </div>
 
-    <!-- Camera Fallback Banner (docked safely away from crosshair) -->
+    <!-- Camera Fallback Banner -->
     <div id="camera-fallback" class="camera-fallback" hidden>
-      <p id="camera-fallback-msg">ไม่สามารถเปิดกล้องได้ — กำลังใช้โหมดจำลองสนามรบ</p>
-      <button id="btn-retry-camera" class="btn btn--secondary btn--sm" type="button">ลองเปิดกล้องอีกครั้ง</button>
+      <p id="camera-fallback-msg">ไม่สามารถเปิดกล้องได้ — กำลังใช้โหมดจำลอง</p>
+      <button id="btn-retry-camera" class="btn btn--subtle btn--sm" type="button">เปิดกล้องใหม่</button>
     </div>
 
-    <!-- Center Dynamic FPS Crosshair -->
+    <!-- Clean Minimal FPS Crosshair -->
     <div id="crosshair" class="crosshair" aria-hidden="true">
-      <div class="crosshair-ring"></div>
       <div class="crosshair-tick crosshair-tick--t"></div>
       <div class="crosshair-tick crosshair-tick--b"></div>
       <div class="crosshair-tick crosshair-tick--l"></div>
@@ -290,52 +242,47 @@
       <div id="lock-label" class="lock-label" hidden>LOCKED</div>
     </div>
 
-    <!-- Floating Damage Numbers & Elimination Banner -->
+    <!-- Floating Damage Numbers & Elimination Toast -->
     <div id="damage-float-layer" class="damage-float-layer" aria-hidden="true"></div>
     <div id="elim-banner" class="elim-banner" aria-live="polite" hidden>
-      <span id="elim-banner-tag" class="elim-banner-tag mono">ELIMINATED</span>
-      <span id="elim-banner-text" class="elim-banner-text">TARGET DOWN</span>
+      <span id="elim-banner-tag" class="elim-tag mono">ELIMINATED</span>
+      <span id="elim-banner-text" class="elim-text"></span>
     </div>
     <div id="hit-callout" class="hit-callout" aria-live="polite" hidden></div>
 
-    <!-- TOP HUD BAR -->
+    <!-- TOP MINIMAL HUD -->
     <header class="hud-top">
-      <!-- Chamfered Tactical Mini-Radar -->
-      <button id="btn-open-map" class="radar-widget" type="button" aria-label="เปิดแผนที่ GPS เต็มจอ">
-        <canvas id="radar-canvas" width="176" height="176"></canvas>
-        <span id="radar-range-label" class="radar-meta">50M</span>
-        <span id="gps-badge" class="gps-dot gps-dot--wait" title="สถานะ GPS"></span>
-        <span class="radar-tap-hint mono">MAP</span>
+      <button id="btn-open-map" class="radar-widget" type="button" aria-label="เปิดแผนที่ GPS">
+        <canvas id="radar-canvas" width="160" height="160"></canvas>
+        <span id="radar-range-label" class="radar-meta mono">50m</span>
+        <span id="gps-badge" class="gps-dot gps-dot--wait" title="GPS"></span>
       </button>
 
-      <!-- Top-Center Scrolling Tactical Compass Ribbon + Match Strip -->
       <div class="hud-center-top">
-        <div class="compass-tape-wrap" aria-label="แถบเข็มทิศยุทธวิธี">
-          <canvas id="compass-tape" width="320" height="36"></canvas>
-          <div class="compass-pointer" aria-hidden="true"></div>
+        <div class="compass-wrap" aria-label="เข็มทิศ">
+          <canvas id="compass-tape" width="320" height="32"></canvas>
           <span id="compass-heading" class="compass-deg mono">000° N</span>
         </div>
 
-        <div class="telemetry-strip">
-          <span id="ai-status-pill" class="ai-pill">AI LOADING</span>
-          <span class="strip-sep"></span>
-          <span id="hud-room-code" class="mono room-tag">SOLO</span>
-          <span id="hud-peer-count" class="peer-count mono">1P</span>
-          <button id="btn-open-invite" class="chip-btn" type="button">ชวนเพื่อน</button>
-          <button id="btn-open-scoreboard" class="chip-btn" type="button">คะแนน</button>
+        <div class="hud-meta-bar">
+          <span id="ai-status-pill" class="meta-status">AI…</span>
+          <span class="meta-dot"></span>
+          <span id="hud-room-code" class="mono">SOLO</span>
+          <span id="hud-peer-count" class="mono muted">1P</span>
+          <button id="btn-open-invite" class="hud-pill-btn" type="button">ชวน</button>
+          <button id="btn-open-scoreboard" class="hud-pill-btn" type="button">คะแนน</button>
         </div>
       </div>
 
-      <!-- Top-Right Tactical Utility Column -->
       <div class="hud-top-right">
-        <button id="btn-fullscreen" class="icon-btn icon-btn--accent icon-btn--fs" type="button" title="เต็มจอ / ออกเต็มจอ" aria-label="สลับโหมดเต็มจอ">
-          <svg class="fs-icon-expand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <button id="btn-fullscreen" class="hud-icon-btn hud-icon-btn--fs" type="button" title="เต็มจอ" aria-label="สลับโหมดเต็มจอ">
+          <svg class="fs-icon-expand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <polyline points="15 3 21 3 21 9" />
             <polyline points="9 21 3 21 3 15" />
             <line x1="21" y1="3" x2="14" y2="10" />
             <line x1="3" y1="21" x2="10" y2="14" />
           </svg>
-          <svg class="fs-icon-compress" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" hidden>
+          <svg class="fs-icon-compress" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" hidden>
             <polyline points="4 14 10 14 10 20" />
             <polyline points="20 10 14 10 14 4" />
             <line x1="14" y1="10" x2="21" y2="3" />
@@ -343,128 +290,102 @@
           </svg>
           <span class="fs-mini-label mono">FULL</span>
         </button>
-        <button id="btn-flip-camera" class="icon-btn" type="button" title="สลับกล้องหน้า/หลัง" aria-label="สลับกล้อง">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <button id="btn-flip-camera" class="hud-icon-btn" type="button" title="สลับกล้อง" aria-label="สลับกล้อง">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <path d="M11 19H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5" />
             <path d="M13 5h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-5" />
             <circle cx="12" cy="12" r="3" />
-            <path d="m18 22-3-3 3-3" />
-            <path d="m6 2 3 3-3 3" />
           </svg>
         </button>
-        <button id="btn-compass-perm" class="icon-btn" type="button" title="เปิดเข็มทิศ" aria-label="เปิดเข็มทิศ" hidden>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <button id="btn-compass-perm" class="hud-icon-btn" type="button" title="เปิดเข็มทิศ" aria-label="เปิดเข็มทิศ" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
             <circle cx="12" cy="12" r="9" />
             <polygon points="12,6 15,12 12,18 9,12" fill="currentColor" />
           </svg>
         </button>
-        <button id="btn-toggle-torch" class="icon-btn" type="button" title="ไฟฉาย" aria-label="เปิดปิดไฟฉาย" hidden>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <button id="btn-toggle-torch" class="hud-icon-btn" type="button" title="ไฟฉาย" aria-label="ไฟฉาย" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z" />
           </svg>
         </button>
-        <button id="btn-exit-arena" class="icon-btn icon-btn--danger" type="button" title="ออกจากห้อง" aria-label="ออกจากห้อง">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-            <polyline points="16 17 21 12 16 7" />
-            <line x1="21" y1="12" x2="9" y2="12" />
+        <button id="btn-exit-arena" class="hud-icon-btn hud-icon-btn--exit" type="button" title="ออก" aria-label="ออกจากเกม">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18" />
+            <line x1="6" y1="6" x2="18" y2="18" />
           </svg>
         </button>
       </div>
     </header>
 
-    <!-- Kill Feed (Right side below icons) -->
+    <!-- Kill Feed -->
     <div id="kill-feed" class="kill-feed" aria-live="polite"></div>
 
-    <!-- Live Squad / Enemy Health Bars & Target Lock Cards (Left side below radar) -->
-    <div id="target-strip" class="target-strip" aria-label="แถบเลือดผู้เล่นอื่นและล็อกเป้า"></div>
+    <!-- Live Other Players' Minimal HP Bars -->
+    <div id="target-strip" class="target-strip" aria-label="แถบเลือดผู้เล่นอื่น"></div>
 
-    <!-- Solo Practice Controls -->
+    <!-- Solo Bot Toggle -->
     <div id="solo-controls" class="solo-controls" hidden>
-      <button id="btn-toggle-bot" class="chip-btn chip-btn--active" type="button">เป้า AR: เปิด</button>
+      <button id="btn-toggle-bot" class="hud-pill-btn hud-pill-btn--active" type="button">เป้า AR: เปิด</button>
     </div>
 
-    <!-- BOTTOM MODERN FPS COMBAT HUD -->
+    <!-- BOTTOM MINIMAL HUD (Borderless floating telemetry over subtle vignette) -->
     <footer class="hud-bottom">
-      <!-- Bottom-Left: Dual Shield + Health Bars + K/D + Weapon Selector -->
       <div class="hud-vitals">
-        <div class="vitals-top-row">
-          <div class="hp-num-wrap">
-            <span class="hp-plus">+</span>
+        <div class="vitals-row">
+          <div class="vitals-nums">
             <span id="hp-value" class="hp-num mono">100</span>
-            <span class="shield-chip mono" title="เกราะยุทธวิธี">
-              <span class="shield-icon">◆</span><span id="shield-value">50</span>
+            <span class="shield-readout mono" title="Shield">
+              <span class="shield-dot"></span><span id="shield-value">50</span>
             </span>
           </div>
-          <div class="kd-badge mono" id="hud-kd-badge">0K / 0D</div>
+          <span id="hud-kd-badge" class="kd-text mono">0K / 0D</span>
         </div>
 
-        <!-- Tactical Shield Bar (Cyan) -->
-        <div class="shield-track" aria-label="แถบเกราะ">
-          <div id="shield-fill" class="shield-fill" style="width: 100%"></div>
+        <div class="bars-stack">
+          <div class="shield-track">
+            <div id="shield-fill" class="shield-fill" style="width: 100%"></div>
+          </div>
+          <div class="hp-track">
+            <div id="hp-trail" class="hp-trail" style="width: 100%"></div>
+            <div id="hp-fill" class="hp-fill" style="width: 100%"></div>
+          </div>
         </div>
 
-        <!-- Health Bar (Emerald -> Amber -> Crimson with delayed trail) -->
-        <div class="hp-track" aria-label="แถบเลือด">
-          <div id="hp-trail" class="hp-trail" style="width: 100%"></div>
-          <div id="hp-fill" class="hp-fill" style="width: 100%"></div>
-        </div>
+        <div class="coords-line mono" id="my-coords-text">GPS…</div>
 
-        <div class="coords-readout mono" id="my-coords-text">GPS: ACQUIRING…</div>
-
-        <div class="weapon-tabs" role="tablist" aria-label="เลือกอาวุธ">
-          <button class="weapon-tab weapon-tab--active" data-weapon="rifle" type="button">
-            <span class="w-num">1</span>MK-18
-          </button>
-          <button class="weapon-tab" data-weapon="pistol" type="button">
-            <span class="w-num">2</span>VIPER
-          </button>
-          <button class="weapon-tab" data-weapon="sniper" type="button">
-            <span class="w-num">3</span>VX-7
-          </button>
+        <div class="weapon-switcher" role="tablist" aria-label="เลือกอาวุธ">
+          <button class="w-btn w-btn--active" data-weapon="rifle" type="button">MK-18</button>
+          <button class="w-btn" data-weapon="pistol" type="button">Viper</button>
+          <button class="w-btn" data-weapon="sniper" type="button">VX-7</button>
         </div>
       </div>
 
-      <!-- Bottom-Right: Weapon Telemetry + Aux + Two-Stage Fire Trigger -->
-      <div class="hud-combat-right">
-        <div class="weapon-panel">
-          <div class="weapon-title-row">
-            <span id="active-weapon-name" class="weapon-name mono">MK-18 PULSE</span>
-          </div>
-          <div class="ammo-readout mono">
+      <div class="hud-right-combat">
+        <div class="ammo-block">
+          <span id="active-weapon-name" class="weapon-label mono">MK-18</span>
+          <div class="ammo-nums mono">
             <span id="ammo-current" class="ammo-now">30</span>
-            <span class="ammo-sep">/</span>
+            <span class="ammo-slash">/</span>
             <span id="ammo-max" class="ammo-cap">30</span>
           </div>
           <div id="ammo-pips" class="ammo-pips" aria-hidden="true"></div>
-          <div class="aux-actions">
-            <button id="btn-zoom" class="aux-btn" type="button" aria-label="ซูมกล้อง">ADS 1x</button>
-            <button id="btn-reload" class="aux-btn" type="button" aria-label="รีโหลดกระสุน">รีโหลด</button>
+          <div class="combat-sub-btns">
+            <button id="btn-zoom" class="hud-pill-btn" type="button" aria-label="ซูม">1x</button>
+            <button id="btn-reload" class="hud-pill-btn" type="button" aria-label="รีโหลด">รีโหลด</button>
           </div>
         </div>
 
-        <button id="btn-fire" class="fire-btn" type="button" aria-label="ยิงปืน">
-          <span class="fire-btn-ring" aria-hidden="true"></span>
-          <span class="fire-btn-core">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
-              <circle cx="12" cy="12" r="6" />
-              <line x1="12" y1="2" x2="12" y2="6" />
-              <line x1="12" y1="18" x2="12" y2="22" />
-              <line x1="2" y1="12" x2="6" y2="12" />
-              <line x1="18" y1="12" x2="22" y2="12" />
-            </svg>
-            <span>FIRE</span>
-          </span>
+        <button id="btn-fire" class="fire-trigger" type="button" aria-label="ยิง">
+          <span class="fire-trigger-inner"></span>
         </button>
       </div>
     </footer>
 
-    <!-- ELIMINATED / BUG-FREE CIRCULAR RESPAWN OVERLAY -->
+    <!-- MINIMAL RESPAWN OVERLAY -->
     <div id="respawn-overlay" class="respawn-overlay" hidden>
-      <div class="respawn-card">
-        <p class="respawn-tag mono">KIA // ELIMINATED</p>
-        <h2>คุณถูกยิงล้ม!</h2>
-        <p id="killed-by-text" class="respawn-sub">โดย —</p>
+      <div class="respawn-sheet">
+        <p class="respawn-label mono">ELIMINATED</p>
+        <p id="killed-by-text" class="respawn-killer">โดย —</p>
 
         <div class="respawn-ring-wrap">
           <svg class="respawn-ring-svg" viewBox="0 0 120 120" aria-hidden="true">
@@ -474,54 +395,54 @@
           <div class="respawn-timer mono" id="respawn-countdown">5.0</div>
         </div>
 
-        <p id="respawn-hint-text" class="respawn-hint">กำลังคืนชีพอัตโนมัติพร้อมเกราะเต็ม…</p>
+        <p id="respawn-hint-text" class="respawn-hint">กำลังคืนชีพอัตโนมัติ…</p>
       </div>
     </div>
   </section>
 
-  <!-- ==================== EXPANDED GPS MAP MODAL ==================== -->
+  <!-- ==================== GPS MAP MODAL ==================== -->
   <div id="map-modal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="map-modal-title">
     <div class="modal-sheet modal-sheet--tall">
       <div class="modal-header">
         <div>
-          <h2 id="map-modal-title">แผนที่ยุทธวิธี &amp; พิกัด GPS เพื่อน</h2>
-          <p id="map-gps-summary" class="modal-sub mono">กำลังรับสัญญาณ GPS…</p>
+          <h2 id="map-modal-title">แผนที่และพิกัด GPS</h2>
+          <p id="map-gps-summary" class="modal-sub mono">กำลังค้นหาพิกัด…</p>
         </div>
-        <button id="btn-close-map" class="icon-btn" type="button" aria-label="ปิดแผนที่">✕</button>
+        <button id="btn-close-map" class="circle-btn" type="button" aria-label="ปิด">✕</button>
       </div>
 
       <div id="leaflet-map" class="leaflet-map"></div>
 
       <div class="map-toolbar">
-        <button id="btn-center-map" class="btn btn--secondary btn--sm" type="button">ตำแหน่งฉัน</button>
-        <button id="btn-ping-location" class="btn btn--primary btn--sm" type="button">ปักหมุดจุดรวมพล</button>
-        <button id="btn-cycle-radar-range" class="btn btn--ghost btn--sm" type="button">ระยะเรดาร์: 50 ม.</button>
+        <button id="btn-center-map" class="btn btn--subtle btn--sm" type="button">ตำแหน่งฉัน</button>
+        <button id="btn-ping-location" class="btn btn--primary btn--sm" type="button">ปักหมุด</button>
+        <button id="btn-cycle-radar-range" class="btn btn--subtle btn--sm" type="button">ระยะเรดาร์: 50 ม.</button>
       </div>
 
       <div id="player-coords-list" class="coords-list"></div>
     </div>
   </div>
 
-  <!-- ==================== INVITE / QR MODAL ==================== -->
+  <!-- ==================== INVITE MODAL ==================== -->
   <div id="invite-modal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="invite-modal-title">
     <div class="modal-sheet">
       <div class="modal-header">
         <div>
-          <h2 id="invite-modal-title">ชวนเพื่อนเข้าสนามรบ</h2>
-          <p class="modal-sub">ให้เพื่อนสแกน QR หรือส่งลิงก์ด้านล่างได้เลย</p>
+          <h2 id="invite-modal-title">ชวนเพื่อนเข้าห้อง</h2>
+          <p class="modal-sub">สแกน QR หรือส่งลิงก์ด้านล่าง</p>
         </div>
-        <button id="btn-close-invite" class="icon-btn" type="button" aria-label="ปิดหน้าต่างชวนเพื่อน">✕</button>
+        <button id="btn-close-invite" class="circle-btn" type="button" aria-label="ปิด">✕</button>
       </div>
 
       <div class="invite-body">
-        <div class="room-code-big mono" id="invite-room-code">-----</div>
-        <div id="qr-container" class="qr-box" aria-label="คิวอาร์โค้ดเข้าร่วมห้อง"></div>
+        <div class="room-code-display mono" id="invite-room-code">-----</div>
+        <div id="qr-container" class="qr-box" aria-label="QR Code"></div>
         <div class="invite-url-row">
           <input id="invite-url-input" type="text" readonly />
-          <button id="btn-copy-link" class="btn btn--secondary btn--sm" type="button">คัดลอก</button>
+          <button id="btn-copy-link" class="btn btn--subtle btn--sm" type="button">คัดลอก</button>
         </div>
-        <button id="btn-share-link" class="btn btn--primary" type="button">แชร์ลิงก์ให้เพื่อน (LINE / Messenger)</button>
-        <p id="invite-feedback" class="invite-feedback" aria-live="polite"></p>
+        <button id="btn-share-link" class="btn btn--primary" type="button">แชร์ลิงก์ให้เพื่อน</button>
+        <p id="invite-feedback" class="copy-note" aria-live="polite"></p>
       </div>
     </div>
   </div>
@@ -531,22 +452,22 @@
     <div class="modal-sheet">
       <div class="modal-header">
         <div>
-          <h2 id="scoreboard-title">ตารางคะแนนสนามรบ</h2>
+          <h2 id="scoreboard-title">ตารางคะแนน</h2>
           <p id="scoreboard-mode-label" class="modal-sub">Free-For-All</p>
         </div>
-        <button id="btn-close-scoreboard" class="icon-btn" type="button" aria-label="ปิดตารางคะแนน">✕</button>
+        <button id="btn-close-scoreboard" class="circle-btn" type="button" aria-label="ปิด">✕</button>
       </div>
 
       <div id="scoreboard-list" class="scoreboard-list"></div>
 
       <div class="scoreboard-footer">
-        <button id="btn-back-to-waiting" class="btn btn--secondary btn--sm" type="button" hidden>กลับห้องรอ</button>
-        <button id="btn-reset-scores" class="btn btn--ghost btn--sm" type="button" hidden>รีเซ็ตคะแนน (หัวห้อง)</button>
+        <button id="btn-back-to-waiting" class="btn btn--subtle btn--sm" type="button" hidden>กลับห้องรอ</button>
+        <button id="btn-reset-scores" class="btn btn--subtle btn--sm" type="button" hidden>รีเซ็ตคะแนน</button>
       </div>
     </div>
   </div>
 
-  <!-- External CDN Libraries -->
+  <!-- External Libraries -->
   <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/pose-detection@2.1.3/dist/pose-detection.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js" defer></script>
@@ -554,7 +475,7 @@
   <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js" defer></script>
 
-  <!-- App ES Module Entry -->
-  <script type="module" src="js/app.js?v=5"></script>
+  <!-- App Entry -->
+  <script type="module" src="js/app.js?v=6"></script>
 </body>
 </html>
