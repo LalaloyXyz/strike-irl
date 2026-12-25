@@ -1,8 +1,8 @@
 // REAL ARENA v3 — Next-Gen Tactical AR FPS Controller
 // Features: 1st-Person Weapon Viewmodel, Dual Shield+HP, All-Player HP Bars, Bug-Free Timestamp Respawn
 
-import { audio } from './audio.js?v=4';
-import { BodyDetector } from './ai-detector.js?v=4';
+import { audio } from './audio.js?v=5';
+import { BodyDetector } from './ai-detector.js?v=5';
 import {
   GeoTracker,
   formatDistanceThai,
@@ -10,9 +10,9 @@ import {
   getCardinal,
   getDistanceMeters,
   getRelativeAngle,
-} from './geo.js?v=4';
-import { ArenaNetwork, MAX_HP, MAX_SHIELD, RESPAWN_DURATION_MS, resolveShotTarget } from './network.js?v=4';
-import { WeaponViewmodel } from './weapon-view.js?v=4';
+} from './geo.js?v=5';
+import { ArenaNetwork, MAX_HP, MAX_SHIELD, RESPAWN_DURATION_MS, resolveShotTarget } from './network.js?v=5';
+import { WeaponViewmodel } from './weapon-view.js?v=5';
 
 const WEAPONS = {
   rifle: {
@@ -54,6 +54,7 @@ const RING_CIRCUMFERENCE = 2 * Math.PI * 52; // 326.73
 
 // DOM Elements
 const lobbyScreen = document.getElementById('lobby-screen');
+const waitingScreen = document.getElementById('waiting-screen');
 const arenaScreen = document.getElementById('arena-screen');
 const playerNameInput = document.getElementById('player-name-input');
 const gameModeSelect = document.getElementById('game-mode-select');
@@ -67,6 +68,22 @@ const btnCreateRoom = document.getElementById('btn-create-room');
 const btnJoinRoom = document.getElementById('btn-join-room');
 const btnSoloMode = document.getElementById('btn-solo-mode');
 const btnLobbyFullscreen = document.getElementById('btn-lobby-fullscreen');
+
+// Waiting Room Elements
+const waitingModeLabel = document.getElementById('waiting-mode-label');
+const waitingRoomCode = document.getElementById('waiting-room-code');
+const btnWaitingFullscreen = document.getElementById('btn-waiting-fullscreen');
+const btnLeaveWaiting = document.getElementById('btn-leave-waiting');
+const waitingPlayerCount = document.getElementById('waiting-player-count');
+const waitingPlayersList = document.getElementById('waiting-players-list');
+const waitingWeaponBtns = Array.from(document.querySelectorAll('[data-waiting-weapon]'));
+const btnWaitingSwitchTeam = document.getElementById('btn-waiting-switch-team');
+const waitingQrBox = document.getElementById('waiting-qr-box');
+const btnWaitingCopy = document.getElementById('btn-waiting-copy');
+const btnWaitingShare = document.getElementById('btn-waiting-share');
+const waitingCopyFeedback = document.getElementById('waiting-copy-feedback');
+const btnStartMatch = document.getElementById('btn-start-match');
+const waitingGuestNote = document.getElementById('waiting-guest-note');
 
 const viewportStage = document.getElementById('viewport-stage');
 const cameraVideo = document.getElementById('camera-video');
@@ -157,10 +174,12 @@ const scoreboardModal = document.getElementById('scoreboard-modal');
 const btnCloseScoreboard = document.getElementById('btn-close-scoreboard');
 const scoreboardModeLabel = document.getElementById('scoreboard-mode-label');
 const scoreboardList = document.getElementById('scoreboard-list');
+const btnBackToWaiting = document.getElementById('btn-back-to-waiting');
 const btnResetScores = document.getElementById('btn-reset-scores');
 
 // Runtime State
 const state = {
+  inWaiting: false,
   inArena: false,
   facingMode: 'environment',
   stream: null,
@@ -249,7 +268,7 @@ async function toggleFullscreen() {
 function syncFullscreenUI() {
   const active = isFullscreenActive();
 
-  [btnFullscreen, btnLobbyFullscreen].forEach((btn) => {
+  [btnFullscreen, btnLobbyFullscreen, btnWaitingFullscreen].forEach((btn) => {
     if (!btn) return;
     const expandIcon = btn.querySelector('.fs-icon-expand');
     const compressIcon = btn.querySelector('.fs-icon-compress');
@@ -261,9 +280,11 @@ function syncFullscreenUI() {
   const hudFsLabel = btnFullscreen?.querySelector('.fs-mini-label');
   if (hudFsLabel) hudFsLabel.textContent = active ? 'EXIT' : 'FULL';
 
-  btnLobbyFullscreen?.classList.toggle('fs-pill-btn--active', active);
-  const lobbyLabel = btnLobbyFullscreen?.querySelector('span');
-  if (lobbyLabel) lobbyLabel.textContent = active ? 'ออกเต็มจอ' : 'เต็มจอ';
+  [btnLobbyFullscreen, btnWaitingFullscreen].forEach((btn) => {
+    btn?.classList.toggle('fs-pill-btn--active', active);
+    const label = btn?.querySelector('span');
+    if (label) label.textContent = active ? 'ออกเต็มจอ' : 'เต็มจอ';
+  });
 }
 
 // ==================== SUBSYSTEMS ====================
@@ -278,7 +299,7 @@ const geo = new GeoTracker({
   onGpsUpdate: (coords) => {
     myCoordsText.textContent = `GPS ${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)} (±${coords.accuracy}m)`;
     const now = Date.now();
-    if (state.inArena && now - state.lastGpsBroadcastAt > 450) {
+    if ((state.inArena || state.inWaiting) && now - state.lastGpsBroadcastAt > 450) {
       state.lastGpsBroadcastAt = now;
       network.sendGps(coords, geo.heading);
     }
@@ -307,22 +328,20 @@ const network = new ArenaNetwork({
       updateMyVitals(me.hp, me.shield ?? 0);
       hudKdBadge.textContent = `${me.kills}K / ${me.deaths}D`;
 
-      // Authoritative Respawn Synchronization:
-      // 1. If we are dead and respawn overlay isn't active yet, start it with Host's remaining time
-      if (me.hp <= 0) {
-        const rem = me.respawnRemainingMs > 0 ? me.respawnRemainingMs : RESPAWN_DURATION_MS;
-        if (!state.respawnActive) {
-          startRespawnCountdown(me.killedBy || 'คู่ต่อสู้', rem);
-        } else {
-          // Gently correct client clock drift if >700ms off from Host's remaining time
-          const expectedEnd = Date.now() + rem;
-          if (Math.abs(expectedEnd - state.respawnEndAt) > 700) {
-            state.respawnEndAt = expectedEnd;
+      if (state.inArena) {
+        if (me.hp <= 0) {
+          const rem = me.respawnRemainingMs > 0 ? me.respawnRemainingMs : RESPAWN_DURATION_MS;
+          if (!state.respawnActive) {
+            startRespawnCountdown(me.killedBy || 'คู่ต่อสู้', rem);
+          } else {
+            const expectedEnd = Date.now() + rem;
+            if (Math.abs(expectedEnd - state.respawnEndAt) > 700) {
+              state.respawnEndAt = expectedEnd;
+            }
           }
+        } else if (wasDead || state.respawnActive) {
+          finishRespawnLocally();
         }
-      } else if (wasDead || state.respawnActive) {
-        // 2. Host confirmed alive -> clear respawn cleanly and restore full mag
-        finishRespawnLocally();
       }
     }
 
@@ -330,9 +349,23 @@ const network = new ArenaNetwork({
     hudRoomCode.textContent = rs.roomCode;
     hudPeerCount.textContent = `${count}P`;
     btnResetScores.hidden = !rs.isHost || rs.isSolo;
+    btnBackToWaiting.hidden = !rs.isHost || rs.isSolo;
+
+    if (state.inWaiting) renderWaitingRoom();
     renderTargetStrip();
     if (!scoreboardModal.hidden) renderScoreboard();
     if (!mapModal.hidden) refreshMapModal();
+  },
+  onMatchStart: () => {
+    if (!state.inArena) {
+      enterArena({ showInviteOnStart: false });
+      pushKillFeed('เริ่มเกมแล้ว! ลุยได้เลย!');
+    }
+  },
+  onReturnToLobby: () => {
+    if (state.inArena) {
+      returnToWaitingRoomLocally();
+    }
   },
   onHitReceived: (hit) => {
     audio.playDamaged();
@@ -427,6 +460,7 @@ function getPlayerProfile() {
     name: name.slice(0, 16),
     matchMode: gameModeSelect.value,
     team: teamSelect.value,
+    weaponId: state.preferredWeapon || 'rifle',
   };
 }
 
@@ -450,9 +484,8 @@ async function handleCreateRoom() {
 
   try {
     await geo.startCompass(true).catch(() => {});
-    const code = await network.hostRoom(profile);
-    await enterArena({ showInviteOnStart: true });
-    pushKillFeed(`สร้างห้อง ${code} สำเร็จ — แชร์ลิงก์ให้เพื่อนได้เลย`);
+    await network.hostRoom(profile);
+    enterWaitingRoom();
   } catch (err) {
     showLobbyStatus(err?.message || 'สร้างห้องไม่สำเร็จ กรุณาลองใหม่', true);
   } finally {
@@ -475,9 +508,13 @@ async function handleJoinRoom() {
 
   try {
     await geo.startCompass(true).catch(() => {});
-    await network.joinRoom({ roomCode: code, name: profile.name, team: profile.team });
-    await enterArena({ showInviteOnStart: false });
-    pushKillFeed(`เข้าร่วมห้อง ${code} แล้ว`);
+    await network.joinRoom({
+      roomCode: code,
+      name: profile.name,
+      team: profile.team,
+      weaponId: profile.weaponId,
+    });
+    enterWaitingRoom();
   } catch (err) {
     showLobbyStatus(err?.message || 'ไม่สามารถเข้าห้องได้ กรุณาตรวจสอบรหัสห้อง', true);
   } finally {
@@ -498,8 +535,116 @@ async function handleSoloMode() {
   pushKillFeed('โหมดซ้อมยิง — เล็งคนจริงหรือเป้า AR แล้วกดยิง!');
 }
 
+// ==================== PRE-MATCH WAITING ROOM ====================
+function getRoomShareUrl() {
+  const code = state.roomState.roomCode;
+  return `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(code)}`;
+}
+
+function enterWaitingRoom() {
+  state.inWaiting = true;
+  state.inArena = false;
+
+  lobbyScreen.classList.remove('screen--active');
+  arenaScreen.classList.remove('screen--active');
+  waitingScreen.classList.add('screen--active');
+  syncFullscreenUI();
+
+  // Start GPS early while waiting so everyone locks GPS before clicking Start!
+  geo.startGps();
+
+  // Render QR code directly inside Waiting Room
+  waitingQrBox.innerHTML = '';
+  if (typeof window.qrcode === 'function') {
+    const qr = window.qrcode(0, 'M');
+    qr.addData(getRoomShareUrl());
+    qr.make();
+    waitingQrBox.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 2 });
+  }
+
+  waitingCopyFeedback.textContent = '';
+  renderWaitingRoom();
+}
+
+function returnToWaitingRoomLocally() {
+  state.inArena = false;
+  state.respawnActive = false;
+  clearTimeout(state.reloadTimeoutId);
+  if (state.rafId) {
+    cancelAnimationFrame(state.rafId);
+    state.rafId = null;
+  }
+  stopCamera();
+  closeAllModals();
+  enterWaitingRoom();
+}
+
+function renderWaitingRoom() {
+  const rs = state.roomState;
+  const players = Object.values(rs.players).sort((a, b) => {
+    if (a.isHost && !b.isHost) return -1;
+    if (!a.isHost && b.isHost) return 1;
+    return (a.joinedAt || 0) - (b.joinedAt || 0);
+  });
+
+  waitingRoomCode.textContent = rs.roomCode || '-----';
+  waitingModeLabel.textContent =
+    rs.matchMode === 'tdm' ? 'TEAM DEATHMATCH // RED VS BLUE' : 'FREE-FOR-ALL // STAGING';
+  waitingPlayerCount.textContent = `${players.length} คน`;
+
+  // Sync Host Start button vs Guest waiting indicator
+  btnStartMatch.hidden = !rs.isHost;
+  waitingGuestNote.hidden = rs.isHost;
+  if (rs.isHost) {
+    btnStartMatch.textContent = `เริ่มเกมเลย (${players.length} คน)`;
+  }
+
+  // Team switch button only in TDM
+  btnWaitingSwitchTeam.hidden = rs.matchMode !== 'tdm';
+
+  // Sync active weapon chips
+  waitingWeaponBtns.forEach((btn) => {
+    btn.classList.toggle('chip-btn--active', btn.dataset.waitingWeapon === state.preferredWeapon);
+  });
+
+  // Render live joined players roster
+  waitingPlayersList.innerHTML = '';
+  players.forEach((p) => {
+    const isMe = p.id === rs.myId;
+    const wName = WEAPONS[p.weaponId]?.name || 'MK-18 PULSE';
+    const hasGps = Boolean(isMe ? geo.coords : p.gps);
+    const initial = (p.name || 'P').trim().charAt(0).toUpperCase();
+    const teamClass =
+      rs.matchMode === 'tdm'
+        ? p.team === 'blue'
+          ? ' waiting-player-row--blue'
+          : ' waiting-player-row--red'
+        : '';
+
+    const row = document.createElement('div');
+    row.className = `waiting-player-row${isMe ? ' waiting-player-row--me' : ''}${teamClass}`;
+    row.innerHTML = `
+      <div class="waiting-avatar">${escapeHtml(initial)}</div>
+      <div class="waiting-player-info">
+        <div class="waiting-name-line">
+          <span class="waiting-name">${escapeHtml(p.name)}</span>
+          ${p.isHost ? '<span class="badge-pill badge-pill--host">HOST</span>' : ''}
+          ${isMe ? '<span class="badge-pill badge-pill--me">คุณ</span>' : ''}
+        </div>
+        <div class="waiting-sub-line">
+          <span class="mono">${escapeHtml(wName)}</span>
+          ${rs.matchMode === 'tdm' ? `<span>· ${p.team === 'blue' ? 'ทีมน้ำเงิน' : 'ทีมแดง'}</span>` : ''}
+        </div>
+      </div>
+      <span class="gps-ready-pill${hasGps ? ' gps-ready-pill--ok' : ''}">${hasGps ? 'GPS พร้อม' : 'รอ GPS…'}</span>
+    `;
+    waitingPlayersList.appendChild(row);
+  });
+}
+
 // ==================== ARENA LIFECYCLE ====================
 async function enterArena({ showInviteOnStart = false }) {
+  state.inWaiting = false;
   state.inArena = true;
   state.myHp = MAX_HP;
   state.myShield = MAX_SHIELD;
@@ -520,6 +665,7 @@ async function enterArena({ showInviteOnStart = false }) {
   respawnOverlay.hidden = true;
 
   lobbyScreen.classList.remove('screen--active');
+  waitingScreen.classList.remove('screen--active');
   arenaScreen.classList.add('screen--active');
   syncFullscreenUI();
 
@@ -551,6 +697,7 @@ async function enterArena({ showInviteOnStart = false }) {
 }
 
 function exitArena() {
+  state.inWaiting = false;
   state.inArena = false;
   state.respawnActive = false;
   clearTimeout(state.reloadTimeoutId);
@@ -563,6 +710,7 @@ function exitArena() {
   network.destroy();
   closeAllModals();
 
+  waitingScreen.classList.remove('screen--active');
   arenaScreen.classList.remove('screen--active');
   lobbyScreen.classList.add('screen--active');
   lobbyStatus.hidden = true;
@@ -1316,9 +1464,62 @@ function bindEvents() {
   btnCloseScoreboard.addEventListener('click', () => {
     scoreboardModal.hidden = true;
   });
+  btnBackToWaiting.addEventListener('click', () => {
+    scoreboardModal.hidden = true;
+    network.returnToWaitingRoom();
+  });
   btnResetScores.addEventListener('click', () => {
     network.resetScores();
     renderScoreboard();
+  });
+
+  // Pre-Match Waiting Room Events
+  btnWaitingFullscreen.addEventListener('click', toggleFullscreen);
+  btnLeaveWaiting.addEventListener('click', exitArena);
+
+  btnStartMatch.addEventListener('click', async () => {
+    audio.unlock();
+    await geo.startCompass(true).catch(() => {});
+    network.startMatch();
+  });
+
+  waitingWeaponBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.preferredWeapon = btn.dataset.waitingWeapon || 'rifle';
+      network.updateMyConfig({ weaponId: state.preferredWeapon });
+      renderWaitingRoom();
+    });
+  });
+
+  btnWaitingSwitchTeam.addEventListener('click', () => {
+    const me = state.roomState.players[state.roomState.myId];
+    const nextTeam = me?.team === 'blue' ? 'red' : 'blue';
+    network.updateMyConfig({ team: nextTeam });
+  });
+
+  btnWaitingCopy.addEventListener('click', async () => {
+    const url = getRoomShareUrl();
+    try {
+      await navigator.clipboard.writeText(url);
+      waitingCopyFeedback.textContent = 'คัดลอกลิงก์ชวนเพื่อนแล้ว!';
+    } catch {
+      waitingCopyFeedback.textContent = url;
+    }
+  });
+
+  btnWaitingShare.addEventListener('click', async () => {
+    const url = getRoomShareUrl();
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: 'REAL ARENA — เข้าห้องรอดวลปืน AR กัน!',
+          text: `เข้าห้อง ${state.roomState.roomCode} รอหัวห้องกดเริ่มเกมได้เลย`,
+          url,
+        });
+        return;
+      } catch {}
+    }
+    btnWaitingCopy.click();
   });
 
   [mapModal, inviteModal, scoreboardModal].forEach((m) => {

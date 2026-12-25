@@ -1659,7 +1659,277 @@ select:focus {
 .team-pip--blue { background: var(--team-blue); }
 .score-kd { font-family: var(--font-mono); font-size: 12.5px; color: var(--text-secondary); }
 .score-kd strong { color: var(--text-primary); }
-.scoreboard-footer { display: flex; justify-content: flex-end; }
+.scoreboard-footer { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* ==================== PRE-MATCH WAITING ROOM ==================== */
+#waiting-screen {
+  overflow-y: auto;
+  justify-content: center;
+  align-items: flex-start;
+  background:
+    radial-gradient(ellipse 90% 38% at 50% -4%, rgba(245, 158, 11, 0.14), transparent 62%),
+    radial-gradient(ellipse 65% 30% at 15% 12%, rgba(56, 189, 248, 0.12), transparent 60%),
+    linear-gradient(180deg, #0c121a 0%, #06090d 100%);
+  padding: calc(18px + var(--safe-top)) 16px calc(28px + var(--safe-bottom));
+}
+
+.waiting-shell {
+  width: 100%;
+  max-width: 460px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.waiting-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.waiting-room-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.waiting-code-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.waiting-code-prefix {
+  font-size: 13px;
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.waiting-code-row h2 {
+  margin: 0;
+  font-size: 28px;
+  line-height: 1.05;
+  letter-spacing: 0.16em;
+  color: var(--accent-amber-bright);
+}
+
+.waiting-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.waiting-roster-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.waiting-players-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 36dvh;
+  overflow-y: auto;
+}
+
+.waiting-player-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(7, 10, 15, 0.85);
+  border: 1px solid var(--hairline);
+  border-left: 3px solid var(--accent-amber);
+}
+
+.waiting-player-row--me {
+  border-color: rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.08);
+}
+
+.waiting-player-row--red { border-left-color: var(--team-red); }
+.waiting-player-row--blue { border-left-color: var(--team-blue); }
+
+.waiting-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--hairline-strong);
+  display: grid;
+  place-items: center;
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-primary);
+  flex-shrink: 0;
+}
+
+.waiting-player-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.waiting-name-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.waiting-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.badge-pill {
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.badge-pill--host {
+  background: rgba(245, 158, 11, 0.22);
+  color: var(--accent-amber-bright);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+}
+
+.badge-pill--me {
+  background: rgba(56, 189, 248, 0.18);
+  color: var(--accent-sky);
+}
+
+.waiting-sub-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.gps-ready-pill {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--accent-amber);
+  flex-shrink: 0;
+}
+
+.gps-ready-pill--ok {
+  color: var(--accent-emerald);
+}
+
+.waiting-config-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px solid var(--hairline);
+}
+
+.waiting-weapon-row {
+  display: flex;
+  gap: 6px;
+}
+
+.waiting-invite-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.qr-box--sm {
+  padding: 7px;
+  border-radius: 10px;
+  flex-shrink: 0;
+}
+
+.qr-box--sm svg,
+.qr-box--sm img {
+  width: 92px;
+  height: 92px;
+}
+
+.waiting-invite-info {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  flex: 1;
+}
+
+.waiting-invite-title {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.waiting-invite-desc {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+.waiting-invite-btns {
+  display: flex;
+  gap: 7px;
+  margin-top: 2px;
+}
+
+.waiting-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.waiting-start-btn {
+  width: 100%;
+  height: 52px;
+  font-size: 16px;
+  letter-spacing: 0.04em;
+}
+
+.waiting-guest-note {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: rgba(56, 189, 248, 0.1);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: #bae6fd;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.pulse-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent-sky);
+  animation: pulseDot 1.3s ease-in-out infinite;
+  flex-shrink: 0;
+}
+
+@keyframes pulseDot {
+  0%, 100% { opacity: 0.35; transform: scale(0.85); }
+  50% { opacity: 1; transform: scale(1.2); }
+}
 
 /* Leaflet Player Markers */
 .player-map-pin { display: flex; flex-direction: column; align-items: center; }

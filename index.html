@@ -16,7 +16,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=JetBrains+Mono:wght@500;700&family=Prompt:wght@400;500;600;700&display=swap" rel="stylesheet" />
 
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.min.css" />
-  <link rel="stylesheet" href="styles.css?v=4" />
+  <link rel="stylesheet" href="styles.css?v=5" />
 </head>
 <body>
   <!-- ==================== LOBBY / DEPLOYMENT SCREEN ==================== -->
@@ -158,6 +158,87 @@
       </section>
     </div>
   </main>
+
+  <!-- ==================== PRE-MATCH WAITING ROOM SCREEN ==================== -->
+  <section id="waiting-screen" class="screen" aria-label="ห้องรอผู้เล่นก่อนเริ่มเกม">
+    <div class="waiting-shell">
+      <header class="waiting-header">
+        <div class="waiting-room-meta">
+          <p class="brand-kicker" id="waiting-mode-label">FREE-FOR-ALL // STAGING</p>
+          <div class="waiting-code-row">
+            <span class="waiting-code-prefix">ห้อง</span>
+            <h2 id="waiting-room-code" class="mono">-----</h2>
+          </div>
+        </div>
+
+        <div class="waiting-header-actions">
+          <button id="btn-waiting-fullscreen" class="fs-pill-btn" type="button" title="โหมดเต็มจอ" aria-label="เปิดโหมดเต็มจอ">
+            <svg class="fs-icon-expand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="15 3 21 3 21 9" />
+              <polyline points="9 21 3 21 3 15" />
+              <line x1="21" y1="3" x2="14" y2="10" />
+              <line x1="3" y1="21" x2="10" y2="14" />
+            </svg>
+            <svg class="fs-icon-compress" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" hidden>
+              <polyline points="4 14 10 14 10 20" />
+              <polyline points="20 10 14 10 14 4" />
+              <line x1="14" y1="10" x2="21" y2="3" />
+              <line x1="3" y1="21" x2="10" y2="14" />
+            </svg>
+            <span>เต็มจอ</span>
+          </button>
+          <button id="btn-leave-waiting" class="icon-btn icon-btn--danger" type="button" title="ออกจากห้อง" aria-label="ออกจากห้อง">✕</button>
+        </div>
+      </header>
+
+      <!-- Live Joined Players Roster -->
+      <section class="panel waiting-roster-panel" aria-label="รายชื่อผู้เล่นในห้อง">
+        <div class="panel-header-bar">
+          <span class="mono">OPERATORS IN ROOM</span>
+          <span id="waiting-player-count" class="mono status-tag-ready">1 คน</span>
+        </div>
+
+        <div id="waiting-players-list" class="waiting-players-list"></div>
+
+        <!-- Quick Weapon & Team Switcher while waiting -->
+        <div class="waiting-config-bar">
+          <div class="waiting-weapon-row" aria-label="เปลี่ยนอาวุธก่อนเริ่ม">
+            <button type="button" class="chip-btn chip-btn--active" data-waiting-weapon="rifle">MK-18</button>
+            <button type="button" class="chip-btn" data-waiting-weapon="pistol">VIPER-9</button>
+            <button type="button" class="chip-btn" data-waiting-weapon="sniper">VX-7 2X</button>
+          </div>
+          <button id="btn-waiting-switch-team" class="chip-btn" type="button" hidden>สลับทีม (RED ⇄ BLUE)</button>
+        </div>
+      </section>
+
+      <!-- Built-In Invite & QR Card -->
+      <section class="panel waiting-invite-panel" aria-label="ชวนเพื่อนเข้าห้อง">
+        <div class="waiting-invite-top">
+          <div id="waiting-qr-box" class="qr-box qr-box--sm" aria-label="QR Code ชวนเพื่อน"></div>
+          <div class="waiting-invite-info">
+            <p class="waiting-invite-title">ชวนเพื่อนเข้าห้องนี้</p>
+            <p class="waiting-invite-desc">ให้เพื่อนสแกน QR หรือกดส่งลิงก์ด้านล่าง รายชื่อเพื่อนจะเด้งขึ้นทันทีที่เข้ามา</p>
+            <div class="waiting-invite-btns">
+              <button id="btn-waiting-copy" class="btn btn--secondary btn--sm" type="button">คัดลอกลิงก์</button>
+              <button id="btn-waiting-share" class="btn btn--primary btn--sm" type="button">แชร์ลิงก์</button>
+            </div>
+            <p id="waiting-copy-feedback" class="invite-feedback" aria-live="polite"></p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Start Match Footer -->
+      <footer class="waiting-footer">
+        <button id="btn-start-match" class="btn btn--primary btn--tac waiting-start-btn" type="button">
+          เริ่มเกมเลย (START MATCH)
+        </button>
+        <div id="waiting-guest-note" class="waiting-guest-note" hidden>
+          <span class="pulse-dot"></span>
+          <span>รอหัวห้องกดเริ่มเกม… (เตรียมเปิดกล้องและ GPS)</span>
+        </div>
+      </footer>
+    </div>
+  </section>
 
   <!-- ==================== AR COMBAT HUD SCREEN ==================== -->
   <section id="arena-screen" class="screen" aria-label="หน้าจอสนามรบ AR">
@@ -459,6 +540,7 @@
       <div id="scoreboard-list" class="scoreboard-list"></div>
 
       <div class="scoreboard-footer">
+        <button id="btn-back-to-waiting" class="btn btn--secondary btn--sm" type="button" hidden>กลับห้องรอ</button>
         <button id="btn-reset-scores" class="btn btn--ghost btn--sm" type="button" hidden>รีเซ็ตคะแนน (หัวห้อง)</button>
       </div>
     </div>
@@ -473,6 +555,6 @@
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js" defer></script>
 
   <!-- App ES Module Entry -->
-  <script type="module" src="js/app.js?v=4"></script>
+  <script type="module" src="js/app.js?v=5"></script>
 </body>
 </html>

@@ -1,7 +1,7 @@
 // Serverless WebRTC P2P Multiplayer via PeerJS
 // Authoritative Host-Star Topology + Shield/Armor + Bug-Free Timestamp Respawn Sync
 
-import { getBearingDegrees, getDistanceMeters, getRelativeAngle } from './geo.js?v=4';
+import { getBearingDegrees, getDistanceMeters, getRelativeAngle } from './geo.js?v=5';
 
 const PEER_PREFIX = 'realarena-v1-';
 const ROOM_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -88,11 +88,13 @@ export function resolveShotTarget({
   return { player: enemies[0], distance: null, method: 'fallback' };
 }
 
-function makePlayer(id, name, team) {
+function makePlayer(id, name, team, weaponId = 'rifle', isHost = false) {
   return {
     id,
     name: String(name || 'Operator').slice(0, 16),
     team: team === 'blue' ? 'blue' : 'red',
+    weaponId: weaponId || 'rifle',
+    isHost: Boolean(isHost),
     hp: MAX_HP,
     shield: MAX_SHIELD,
     kills: 0,
@@ -102,13 +104,26 @@ function makePlayer(id, name, team) {
     killedBy: '',
     gps: null,
     heading: 0,
+    joinedAt: Date.now(),
     lastSeen: Date.now(),
   };
 }
 
 export class ArenaNetwork {
-  constructor({ onStateUpdate, onHitReceived, onHitConfirmed, onKillEvent, onPingReceived, onStatus, onDisconnect }) {
+  constructor({
+    onStateUpdate,
+    onMatchStart,
+    onReturnToLobby,
+    onHitReceived,
+    onHitConfirmed,
+    onKillEvent,
+    onPingReceived,
+    onStatus,
+    onDisconnect,
+  }) {
     this.onStateUpdate = onStateUpdate;
+    this.onMatchStart = onMatchStart;
+    this.onReturnToLobby = onReturnToLobby;
     this.onHitReceived = onHitReceived;
     this.onHitConfirmed = onHitConfirmed;
     this.onKillEvent = onKillEvent;
@@ -123,17 +138,19 @@ export class ArenaNetwork {
     this.myId = '';
     this.myName = 'Operator';
     this.myTeam = 'red';
+    this.myWeaponId = 'rifle';
     this.matchMode = 'ffa';
+    this.matchState = 'waiting'; // 'waiting' | 'playing'
 
     this.conns = new Map();
     this.hostConn = null;
     this.players = {};
     this.pings = [];
-    this.respawnDeadlines = new Map(); // playerId -> host monotonic Date.now() deadline
+    this.respawnDeadlines = new Map();
     this.hostTickerId = null;
   }
 
-  startSolo({ name, team, matchMode }) {
+  startSolo({ name, team, matchMode, weaponId = 'rifle' }) {
     this.destroy();
     this.isSolo = true;
     this.isHost = true;
@@ -141,17 +158,19 @@ export class ArenaNetwork {
     this.myId = 'solo-local';
     this.myName = name;
     this.myTeam = team;
+    this.myWeaponId = weaponId;
     this.matchMode = matchMode;
+    this.matchState = 'playing';
 
     this.players = {
-      [this.myId]: makePlayer(this.myId, name, team),
+      [this.myId]: makePlayer(this.myId, name, team, weaponId, true),
     };
     this.pings = [];
     this._startHostTicker();
     this._emitState();
   }
 
-  async hostRoom({ name, team, matchMode }) {
+  async hostRoom({ name, team, matchMode, weaponId = 'rifle' }) {
     this.destroy();
     if (typeof window.Peer === 'undefined') {
       throw new Error('ไม่สามารถโหลดระบบเชื่อมต่อ PeerJS ได้ กรุณาเช็กอินเทอร์เน็ต');
@@ -161,7 +180,9 @@ export class ArenaNetwork {
     this.isHost = true;
     this.myName = name;
     this.myTeam = team;
+    this.myWeaponId = weaponId;
     this.matchMode = matchMode;
+    this.matchState = 'waiting';
 
     let lastErr = null;
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -183,7 +204,7 @@ export class ArenaNetwork {
     }
 
     this.players = {
-      [this.myId]: makePlayer(this.myId, this.myName, this.myTeam),
+      [this.myId]: makePlayer(this.myId, this.myName, this.myTeam, this.myWeaponId, true),
     };
     this.pings = [];
 
@@ -200,7 +221,7 @@ export class ArenaNetwork {
     return this.roomCode;
   }
 
-  async joinRoom({ roomCode, name, team }) {
+  async joinRoom({ roomCode, name, team, weaponId = 'rifle' }) {
     this.destroy();
     if (typeof window.Peer === 'undefined') {
       throw new Error('ไม่สามารถโหลดระบบเชื่อมต่อ PeerJS ได้ กรุณาเช็กอินเทอร์เน็ต');
@@ -216,6 +237,8 @@ export class ArenaNetwork {
     this.roomCode = cleanCode;
     this.myName = name;
     this.myTeam = team;
+    this.myWeaponId = weaponId;
+    this.matchState = 'waiting';
 
     const clientId = `${PEER_PREFIX}p-${Math.random().toString(36).slice(2, 10)}`;
     await this._openPeer(clientId);
@@ -234,7 +257,7 @@ export class ArenaNetwork {
         clearTimeout(timeout);
         conn.send({
           type: 'JOIN',
-          payload: { id: this.myId, name: this.myName, team: this.myTeam },
+          payload: { id: this.myId, name: this.myName, team: this.myTeam, weaponId: this.myWeaponId },
         });
         resolve();
       });
@@ -368,10 +391,25 @@ export class ArenaNetwork {
     const senderId = conn.peer;
 
     if (type === 'JOIN') {
-      this.players[senderId] = makePlayer(senderId, payload?.name, payload?.team);
-      const joinedText = `${this.players[senderId].name} เข้าร่วมสนามรบ`;
+      this.players[senderId] = makePlayer(
+        senderId,
+        payload?.name,
+        payload?.team,
+        payload?.weaponId || 'rifle',
+        false
+      );
+      const joinedText = `${this.players[senderId].name} เข้าร่วมห้อง`;
       this._broadcast({ type: 'KILL_FEED', payload: { text: joinedText } });
       this.onKillEvent?.(joinedText);
+      this._broadcastState();
+      return;
+    }
+
+    if (type === 'UPDATE_PLAYER') {
+      const p = this.players[senderId];
+      if (!p) return;
+      if (payload?.team === 'red' || payload?.team === 'blue') p.team = payload.team;
+      if (payload?.weaponId) p.weaponId = payload.weaponId;
       this._broadcastState();
       return;
     }
@@ -387,6 +425,7 @@ export class ArenaNetwork {
     }
 
     if (type === 'SHOT_HIT') {
+      if (this.matchState !== 'playing') return;
       this._applyHitAuthoritative(senderId, payload);
       return;
     }
@@ -416,10 +455,30 @@ export class ArenaNetwork {
     const { type, payload } = msg;
 
     if (type === 'STATE_SYNC') {
+      const prevMatchState = this.matchState;
       this.matchMode = payload.matchMode || this.matchMode;
+      this.matchState = payload.matchState || this.matchState;
       this.players = payload.players || {};
       this.pings = payload.pings || [];
       this._emitState();
+
+      if (prevMatchState !== 'playing' && this.matchState === 'playing') {
+        this.onMatchStart?.();
+      } else if (prevMatchState === 'playing' && this.matchState === 'waiting') {
+        this.onReturnToLobby?.();
+      }
+      return;
+    }
+
+    if (type === 'MATCH_STARTED') {
+      this.matchState = 'playing';
+      this.onMatchStart?.();
+      return;
+    }
+
+    if (type === 'RETURN_TO_WAITING') {
+      this.matchState = 'waiting';
+      this.onReturnToLobby?.();
       return;
     }
 
@@ -440,6 +499,59 @@ export class ArenaNetwork {
 
     if (type === 'PING_EVENT') {
       this.onPingReceived?.(payload);
+    }
+  }
+
+  startMatch() {
+    if (!this.isHost) return;
+    this.matchState = 'playing';
+    this.respawnDeadlines.clear();
+    Object.values(this.players).forEach((p) => {
+      p.hp = MAX_HP;
+      p.shield = MAX_SHIELD;
+      p.kills = 0;
+      p.deaths = 0;
+      p.respawnRemainingMs = 0;
+      p.killedBy = '';
+    });
+    this._broadcastState();
+    this._broadcast({ type: 'MATCH_STARTED' });
+    this.onMatchStart?.();
+  }
+
+  returnToWaitingRoom() {
+    if (!this.isHost || this.isSolo) return;
+    this.matchState = 'waiting';
+    this.respawnDeadlines.clear();
+    Object.values(this.players).forEach((p) => {
+      p.hp = MAX_HP;
+      p.shield = MAX_SHIELD;
+      p.respawnRemainingMs = 0;
+      p.killedBy = '';
+    });
+    this._broadcastState();
+    this._broadcast({ type: 'RETURN_TO_WAITING' });
+    this.onReturnToLobby?.();
+  }
+
+  updateMyConfig({ team, weaponId }) {
+    if (team === 'red' || team === 'blue') this.myTeam = team;
+    if (weaponId) this.myWeaponId = weaponId;
+
+    const me = this.players[this.myId];
+    if (me) {
+      if (team === 'red' || team === 'blue') me.team = team;
+      if (weaponId) me.weaponId = weaponId;
+    }
+
+    if (this.isSolo) {
+      this._emitState();
+      return;
+    }
+    if (this.isHost) {
+      this._broadcastState();
+    } else if (this.hostConn && this.hostConn.open) {
+      this.hostConn.send({ type: 'UPDATE_PLAYER', payload: { team: this.myTeam, weaponId: this.myWeaponId } });
     }
   }
 
@@ -545,7 +657,6 @@ export class ArenaNetwork {
     const dmg = Math.max(5, Math.min(150, Number(payload.damage) || 25));
     target.lastDamagedAt = Date.now();
 
-    // Absorb damage with Tactical Shield first, overflow into HP
     let remainingDmg = dmg;
     const shieldAbsorbed = Math.min(target.shield || 0, remainingDmg);
     target.shield = Math.max(0, (target.shield || 0) - shieldAbsorbed);
@@ -623,7 +734,6 @@ export class ArenaNetwork {
 
   _broadcastState() {
     const now = Date.now();
-    // Refresh exact respawnRemainingMs on every broadcast so clients never drift
     for (const [pid, deadline] of this.respawnDeadlines.entries()) {
       if (this.players[pid] && this.players[pid].hp <= 0) {
         this.players[pid].respawnRemainingMs = Math.max(0, deadline - now);
@@ -632,6 +742,7 @@ export class ArenaNetwork {
 
     const snapshot = {
       matchMode: this.matchMode,
+      matchState: this.matchState,
       players: this.players,
       pings: this.pings,
     };
@@ -645,6 +756,7 @@ export class ArenaNetwork {
       isHost: this.isHost,
       isSolo: this.isSolo,
       matchMode: this.matchMode,
+      matchState: this.matchState,
       myId: this.myId,
       players: this.players,
       pings: this.pings,
