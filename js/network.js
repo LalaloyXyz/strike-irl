@@ -1,7 +1,7 @@
 // Serverless WebRTC P2P Multiplayer via PeerJS
 // Authoritative Host-Star Topology + Shield/Armor + Bug-Free Timestamp Respawn Sync
 
-import { getBearingDegrees, getDistanceMeters, getRelativeAngle } from './geo.js?v=13';
+import { getBearingDegrees, getDistanceMeters, getRelativeAngle } from './geo.js?v=14';
 
 const PEER_PREFIX = 'realarena-v1-';
 const ROOM_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -9,13 +9,34 @@ export const RESPAWN_DURATION_MS = 5000;
 export const MAX_HP = 100;
 export const MAX_SHIELD = 50;
 
+// STUN + Free OpenRelay TURN (UDP/TCP/TLS 443) so phones on different 4G/5G carriers connect reliably!
 const ICE_CONFIG = {
   iceServers: [
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
-    { urls: 'stun:stun2.l.google.com:19302' },
-    { urls: 'stun:stun3.l.google.com:19302' },
+    { urls: 'stun:stun.relay.metered.ca:80' },
+    {
+      urls: 'turn:standard.relay.metered.ca:80',
+      username: 'e8dd65b92aad6d28b51b6423',
+      credential: 'uWdWNmkhvyqTWjsm',
+    },
+    {
+      urls: 'turn:standard.relay.metered.ca:80?transport=tcp',
+      username: 'e8dd65b92aad6d28b51b6423',
+      credential: 'uWdWNmkhvyqTWjsm',
+    },
+    {
+      urls: 'turn:standard.relay.metered.ca:443',
+      username: 'e8dd65b92aad6d28b51b6423',
+      credential: 'uWdWNmkhvyqTWjsm',
+    },
+    {
+      urls: 'turns:standard.relay.metered.ca:443?transport=tcp',
+      username: 'e8dd65b92aad6d28b51b6423',
+      credential: 'uWdWNmkhvyqTWjsm',
+    },
   ],
+  iceCandidatePoolSize: 4,
 };
 
 export function generateRoomCode(len = 5) {
@@ -151,7 +172,9 @@ export class ArenaNetwork {
     this.respawnDeadlines = new Map();
     this.hostTickerId = null;
     this.posBatchTickerId = null;
+    this.clientSyncTickerId = null;
     this._posDirty = false;
+    this._lastSyncReqAt = 0;
   }
 
   startSolo({ name, team, matchMode, weaponId = 'rifle' }) {
@@ -215,9 +238,13 @@ export class ArenaNetwork {
     this.peer.on('connection', (conn) => this._handleIncomingClient(conn));
     this.peer.on('disconnected', () => {
       this.onStatus?.('สัญญาณเชื่อมต่อขาดช่วง กำลังต่อใหม่…');
-      try {
-        this.peer?.reconnect();
-      } catch {}
+      setTimeout(() => {
+        try {
+          if (this.peer && !this.peer.destroyed && this.peer.disconnected) {
+            this.peer.reconnect();
+          }
+        } catch {}
+      }, 1000);
     });
 
     this._startHostTicker();
@@ -249,35 +276,122 @@ export class ArenaNetwork {
     this.myId = clientId;
 
     const hostPeerId = `${PEER_PREFIX}${cleanCode}`;
-    const conn = this.peer.connect(hostPeerId, { reliable: true });
+    // Use JSON serialization (faster & avoids iOS Safari BinaryPack issues!)
+    const conn = this.peer.connect(hostPeerId, { reliable: true, serialization: 'json' });
     this.hostConn = conn;
 
+    // CRITICAL: Attach data/close handlers BEFORE open & JOIN so initial STATE_SYNC is NEVER dropped!
+    let gotInitialSync = false;
+    let resolveInitialSync = null;
+
+    conn.on('data', (msg) => {
+      if (msg?.type === 'STATE_SYNC') {
+        gotInitialSync = true;
+        if (resolveInitialSync) {
+          const fn = resolveInitialSync;
+          resolveInitialSync = null;
+          fn();
+        }
+      }
+      this._handleHostMessage(msg);
+    });
+
     await new Promise((resolve, reject) => {
+      let settled = false;
+      const done = (err) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        if (this.peer) this.peer.off('error', onPeerErr);
+        if (err) reject(err);
+        else resolve();
+      };
+
       const timeout = setTimeout(() => {
-        reject(new Error(`ไม่พบห้อง ${cleanCode} หรือหัวห้องปิดหน้าจอไปแล้ว`));
-      }, 11000);
+        done(new Error(`ไม่พบห้อง ${cleanCode} หรือหัวห้องปิดหน้าจอไปแล้ว`));
+      }, 14000);
+
+      const onPeerErr = (err) => {
+        if (err?.type === 'peer-unavailable') {
+          done(new Error(`ไม่พบห้อง ${cleanCode} กรุณาเช็กรหัสห้องหรือให้หัวห้องเปิดหน้าจอไว้`));
+        }
+      };
+
+      this.peer.on('error', onPeerErr);
 
       conn.on('open', () => {
-        clearTimeout(timeout);
         conn.send({
           type: 'JOIN',
           payload: { id: this.myId, name: this.myName, team: this.myTeam, weaponId: this.myWeaponId },
         });
-        resolve();
+        done(null);
       });
 
       conn.on('error', (err) => {
-        clearTimeout(timeout);
-        reject(err);
+        done(err || new Error(`เชื่อมต่อห้อง ${cleanCode} ไม่สำเร็จ`));
       });
     });
 
-    conn.on('data', (msg) => this._handleHostMessage(msg));
     conn.on('close', () => {
+      this._stopClientSyncWatcher();
       this.onDisconnect?.('หัวห้องปิดการเชื่อมต่อแล้ว');
     });
 
+    // Wait briefly (up to 1.8s) for initial STATE_SYNC so Waiting Room immediately shows all players!
+    if (!gotInitialSync) {
+      await new Promise((resolve) => {
+        resolveInitialSync = resolve;
+        const retryTimer = setTimeout(() => {
+          if (!gotInitialSync && conn.open) {
+            try {
+              conn.send({
+                type: 'JOIN',
+                payload: { id: this.myId, name: this.myName, team: this.myTeam, weaponId: this.myWeaponId },
+              });
+            } catch {}
+          }
+        }, 700);
+        setTimeout(() => {
+          clearTimeout(retryTimer);
+          resolveInitialSync = null;
+          resolve();
+        }, 1800);
+      });
+    }
+
+    // Seed local placeholder if initial sync is still in flight, and auto-heal via watcher
+    if (Object.keys(this.players).length === 0) {
+      this.players[this.myId] = makePlayer(this.myId, this.myName, this.myTeam, this.myWeaponId, false);
+      this._emitState();
+    }
+
+    this._startClientSyncWatcher();
     return cleanCode;
+  }
+
+  _startClientSyncWatcher() {
+    this._stopClientSyncWatcher();
+    this.clientSyncTickerId = setInterval(() => {
+      if (this.isHost || this.isSolo) return;
+      if (!this.hostConn || !this.hostConn.open) return;
+      // Self-heal if client ever has fewer than 2 players or missed initial host sync
+      const hasHost = Object.values(this.players).some((p) => p.isHost);
+      if (!hasHost) {
+        try {
+          this.hostConn.send({
+            type: 'JOIN',
+            payload: { id: this.myId, name: this.myName, team: this.myTeam, weaponId: this.myWeaponId },
+          });
+        } catch {}
+      }
+    }, 2200);
+  }
+
+  _stopClientSyncWatcher() {
+    if (this.clientSyncTickerId) {
+      clearInterval(this.clientSyncTickerId);
+      this.clientSyncTickerId = null;
+    }
   }
 
   _startHostTicker() {
@@ -306,12 +420,21 @@ export class ArenaNetwork {
     }, 110);
 
     // Unified 500ms authoritative simulation loop on Host:
-    // 1. Processes respawns reliably (never misses or double-fires even if mobile browser throttles timeouts)
+    // 1. Processes respawns reliably
     // 2. Regenerates shield (+5/sec after 6s out of combat)
+    // 3. Keeps PeerJS signaling alive so new friends can always join
+    let keepAliveTick = 0;
     this.hostTickerId = setInterval(() => {
       if (!this.isHost) return;
       const now = Date.now();
       let changed = false;
+
+      keepAliveTick += 1;
+      if (keepAliveTick % 16 === 0 && this.peer && !this.peer.destroyed && this.peer.disconnected) {
+        try {
+          this.peer.reconnect();
+        } catch {}
+      }
 
       for (const p of Object.values(this.players)) {
         // Check respawn deadline
@@ -364,7 +487,7 @@ export class ArenaNetwork {
       const timer = setTimeout(() => {
         peer.destroy();
         reject(new Error('เชื่อมต่อเซิร์ฟเวอร์จับคู่หมดเวลา กรุณาลองอีกครั้ง'));
-      }, 10000);
+      }, 12000);
 
       peer.on('open', () => {
         clearTimeout(timer);
@@ -385,12 +508,18 @@ export class ArenaNetwork {
   }
 
   _handleIncomingClient(conn) {
+    // Register IMMEDIATELY so early JOIN messages are never missed by _broadcastState()!
+    this.conns.set(conn.peer, conn);
+
     conn.on('open', () => {
       this.conns.set(conn.peer, conn);
+      // Proactively send current room snapshot on open so client syncs fast even before JOIN
+      this._sendStateTo(conn);
     });
 
     conn.on('data', (msg) => {
       if (!msg || typeof msg !== 'object') return;
+      this.conns.set(conn.peer, conn);
       this._handleClientMessage(conn, msg);
     });
 
@@ -418,17 +547,31 @@ export class ArenaNetwork {
     const senderId = conn.peer;
 
     if (type === 'JOIN') {
-      this.players[senderId] = makePlayer(
-        senderId,
-        payload?.name,
-        payload?.team,
-        payload?.weaponId || 'rifle',
-        false
-      );
-      const joinedText = `${this.players[senderId].name} เข้าร่วมห้อง`;
-      this._broadcast({ type: 'KILL_FEED', payload: { text: joinedText } });
-      this.onKillEvent?.(joinedText);
+      const existing = this.players[senderId];
+      if (!existing) {
+        this.players[senderId] = makePlayer(
+          senderId,
+          payload?.name,
+          payload?.team,
+          payload?.weaponId || 'rifle',
+          false
+        );
+        const joinedText = `${this.players[senderId].name} เข้าร่วมห้อง`;
+        this._broadcast({ type: 'KILL_FEED', payload: { text: joinedText } });
+        this.onKillEvent?.(joinedText);
+      } else {
+        if (payload?.name) existing.name = String(payload.name).slice(0, 16);
+        if (payload?.team === 'red' || payload?.team === 'blue') existing.team = payload.team;
+        if (payload?.weaponId) existing.weaponId = payload.weaponId;
+        existing.lastSeen = Date.now();
+      }
+      this._sendStateTo(conn);
       this._broadcastState();
+      return;
+    }
+
+    if (type === 'REQUEST_SYNC') {
+      this._sendStateTo(conn);
       return;
     }
 
@@ -496,12 +639,24 @@ export class ArenaNetwork {
     if (type === 'POS_BATCH') {
       if (payload && typeof payload === 'object') {
         const now = Date.now();
+        let missingPlayer = false;
         for (const [pid, tuple] of Object.entries(payload)) {
           const p = this.players[pid];
-          if (!p || !Array.isArray(tuple) || tuple.length < 2) continue;
+          if (!p) {
+            missingPlayer = true;
+            continue;
+          }
+          if (!Array.isArray(tuple) || tuple.length < 2) continue;
           p.gps = { lat: tuple[0], lng: tuple[1], accuracy: tuple[2] ?? 10 };
           if (typeof tuple[3] === 'number') p.heading = tuple[3];
           p.lastSeen = now;
+        }
+        // Self-heal immediately if a player in POS_BATCH is missing from local roster!
+        if (missingPlayer && this.hostConn?.open && now - this._lastSyncReqAt > 1200) {
+          this._lastSyncReqAt = now;
+          try {
+            this.hostConn.send({ type: 'REQUEST_SYNC' });
+          } catch {}
         }
         this.onPositionsUpdate?.();
       }
@@ -839,6 +994,7 @@ export class ArenaNetwork {
   }
 
   destroy() {
+    this._stopClientSyncWatcher();
     if (this.hostTickerId) {
       clearInterval(this.hostTickerId);
       this.hostTickerId = null;

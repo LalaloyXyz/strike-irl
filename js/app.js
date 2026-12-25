@@ -1,8 +1,8 @@
 // REAL ARENA v3 — Next-Gen Tactical AR FPS Controller
 // Features: 1st-Person Weapon Viewmodel, Dual Shield+HP, All-Player HP Bars, Bug-Free Timestamp Respawn
 
-import { audio } from './audio.js?v=13';
-import { BodyDetector } from './ai-detector.js?v=13';
+import { audio } from './audio.js?v=14';
+import { BodyDetector } from './ai-detector.js?v=14';
 import {
   GeoTracker,
   formatDistanceThai,
@@ -10,9 +10,9 @@ import {
   getCardinal,
   getDistanceMeters,
   getRelativeAngle,
-} from './geo.js?v=13';
-import { ArenaNetwork, MAX_HP, MAX_SHIELD, RESPAWN_DURATION_MS, resolveShotTarget } from './network.js?v=13';
-import { WeaponViewmodel } from './weapon-view.js?v=13';
+} from './geo.js?v=14';
+import { ArenaNetwork, MAX_HP, MAX_SHIELD, RESPAWN_DURATION_MS, resolveShotTarget } from './network.js?v=14';
+import { WeaponViewmodel } from './weapon-view.js?v=14';
 
 const WEAPONS = {
   rifle: {
@@ -549,7 +549,13 @@ async function handleJoinRoom() {
       team: profile.team,
       weaponId: profile.weaponId,
     });
-    enterWaitingRoom();
+    if (network.matchState === 'playing' || state.inArena) {
+      if (!state.inArena) {
+        await enterArena({ showInviteOnStart: false });
+      }
+    } else {
+      enterWaitingRoom();
+    }
   } catch (err) {
     showLobbyStatus(err?.message || 'ไม่สามารถเข้าห้องได้ กรุณาตรวจสอบรหัสห้อง', true);
   } finally {
@@ -573,7 +579,7 @@ async function handleSoloMode() {
 // ==================== PRE-MATCH WAITING ROOM ====================
 function getRoomShareUrl() {
   const code = state.roomState.roomCode;
-  return `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(code)}`;
+  return `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(code)}&v=14`;
 }
 
 function enterWaitingRoom() {
@@ -1635,7 +1641,7 @@ function refreshMapModal() {
 function openInviteModal() {
   const code = state.roomState.roomCode;
   inviteRoomCodeEl.textContent = code;
-  const shareUrl = `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(code)}`;
+  const shareUrl = getRoomShareUrl();
   inviteUrlInput.value = shareUrl;
   inviteFeedback.textContent = '';
 

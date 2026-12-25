@@ -1,7 +1,7 @@
 // Zero-Freeze Real-Time AI Human Detection (Off-Main-Thread Web Worker + Safe Fallback)
 // + 60 FPS Gyro-Compensated Predictive Tracker + Bearing & Apparent-Height Spatial Fusion
 
-import { formatDistanceThai, getBearingDegrees, getDistanceMeters, getRelativeAngle } from './geo.js?v=13';
+import { formatDistanceThai, getBearingDegrees, getDistanceMeters, getRelativeAngle } from './geo.js?v=14';
 
 const BASE_CAMERA_HFOV_DEG = 64;
 const BASE_CAMERA_VFOV_DEG = 58;
