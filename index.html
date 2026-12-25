@@ -3,21 +3,20 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#080b0f" />
+  <meta name="theme-color" content="#070a0e" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="mobile-web-app-capable" content="yes" />
-  <meta name="description" content="REAL ARENA — เกมยิงปืนโลกจริงผ่านกล้องมือถือ พร้อม AI ตรวจจับร่างกายเพื่อน เรดาร์ GPS และมัลติเพลเยอร์ P2P ออนไลน์ทันที" />
-  <title>REAL ARENA — Tactical AR FPS</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36' fill='none'%3E%3Crect width='36' height='36' rx='8' fill='%23080b0f'/%3E%3Ccircle cx='18' cy='18' r='11' stroke='%23f59e0b' stroke-width='2.5'/%3E%3Ccircle cx='18' cy='18' r='3.5' fill='%23f59e0b'/%3E%3Cpath d='M18 3V8M18 28V33M3 18H8M28 18H33' stroke='%23f59e0b' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <meta name="description" content="REAL ARENA — เกมยิงปืนโลกจริงผ่านกล้องมือถือ พร้อมโมเดลปืน 1st-Person, AI ตรวจจับร่างกาย, แถบเลือดผู้เล่นทุกคน, เรดาร์ GPS และ P2P ออนไลน์" />
+  <title>REAL ARENA — Next-Gen Tactical AR FPS</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36' fill='none'%3E%3Crect width='36' height='36' rx='8' fill='%23070a0e'/%3E%3Ccircle cx='18' cy='18' r='11' stroke='%23f59e0b' stroke-width='2.5'/%3E%3Ccircle cx='18' cy='18' r='3.5' fill='%23f59e0b'/%3E%3Cpath d='M18 3V8M18 28V33M3 18H8M28 18H33' stroke='%23f59e0b' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E" />
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=JetBrains+Mono:wght@500;700&family=Prompt:wght@400;500;600;700&display=swap" rel="stylesheet" />
 
-  <!-- Leaflet Map CSS -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.min.css" />
-  <link rel="stylesheet" href="styles.css?v=2" />
+  <link rel="stylesheet" href="styles.css?v=3" />
 </head>
 <body>
   <!-- ==================== LOBBY / DEPLOYMENT SCREEN ==================== -->
@@ -56,13 +55,13 @@
       </header>
 
       <p class="lobby-subtitle">
-        เปลี่ยนสถานที่จริงรอบตัวเป็นสนามรบ — เล็งยิงเพื่อนผ่านกล้องด้วย AI ตรวจจับร่างกาย พร้อมเรดาร์และเข็มทิศ GPS แบบเรียลไทม์
+        เปลี่ยนโลกจริงรอบตัวเป็นสนามรบ FPS — โมเดลปืนมุมมองบุคคลที่หนึ่ง + AI ตรวจจับร่างกาย + แถบเลือดผู้เล่นและเรดาร์ GPS แบบเรียลไทม์
       </p>
 
       <section class="panel lobby-form" aria-label="ตั้งค่าผู้เล่นและอาวุธ">
         <div class="panel-header-bar">
-          <span class="mono">OPERATOR LOADOUT</span>
-          <span class="mono status-tag-ready">SYSTEM READY</span>
+          <span class="mono">OPERATOR DEPLOYMENT</span>
+          <span class="mono status-tag-ready">● ONLINE READY</span>
         </div>
 
         <div class="field">
@@ -93,24 +92,33 @@
           </div>
         </div>
 
-        <!-- Primary Loadout Selector -->
+        <!-- Interactive Primary Loadout Cards with Silhouettes -->
         <div class="field">
-          <label>อาวุธเริ่มต้น (PRIMARY WEAPON)</label>
+          <label>คลังอาวุธเริ่มต้น (LOADOUT)</label>
           <div class="loadout-grid" role="radiogroup" aria-label="เลือกอาวุธเริ่มต้น">
             <button type="button" class="loadout-card loadout-card--active" data-lobby-weapon="rifle">
+              <svg class="weapon-silhouette" viewBox="0 0 80 28" fill="currentColor" aria-hidden="true">
+                <path d="M4 13h22l4-4h16l3 3h18v3h9v3h-9v2H48l-4 7h-6l2-7H27l-3 5h-6l2-5H12l-8 3v-7z" />
+              </svg>
               <span class="loadout-code mono">MK-18</span>
               <span class="loadout-role">ไรเฟิลจู่โจม</span>
-              <span class="loadout-stat mono">DMG 25/55 · 30R</span>
+              <span class="loadout-stat mono">25/55 · 30R</span>
             </button>
             <button type="button" class="loadout-card" data-lobby-weapon="pistol">
+              <svg class="weapon-silhouette" viewBox="0 0 80 28" fill="currentColor" aria-hidden="true">
+                <path d="M18 8h38v6h-8l-3 11h-9l2-10H22l-4-2V8z" />
+              </svg>
               <span class="loadout-code mono">VIPER-9</span>
               <span class="loadout-role">ปืนพกไว</span>
-              <span class="loadout-stat mono">DMG 30/65 · 12R</span>
+              <span class="loadout-stat mono">30/65 · 12R</span>
             </button>
             <button type="button" class="loadout-card" data-lobby-weapon="sniper">
+              <svg class="weapon-silhouette" viewBox="0 0 80 28" fill="currentColor" aria-hidden="true">
+                <path d="M2 14h24l5-6h18v3h29v3H52l-3 4H36l-3 7h-7l2-7H18l-16 4v-8z" />
+              </svg>
               <span class="loadout-code mono">VX-7 2X</span>
               <span class="loadout-role">สไนเปอร์</span>
-              <span class="loadout-stat mono">DMG 60/100 · 5R</span>
+              <span class="loadout-stat mono">60/100 · 5R</span>
             </button>
           </div>
         </div>
@@ -133,7 +141,7 @@
           </div>
 
           <button id="btn-solo-mode" class="btn btn--ghost" type="button">
-            ซ้อมยิงเดี่ยว (ทดสอบกล้อง + AI + GPS)
+            ซ้อมยิงเดี่ยว (ทดสอบปืน + AI + GPS)
           </button>
         </div>
 
@@ -142,16 +150,16 @@
 
       <section class="feature-strip" aria-label="ความสามารถหลัก">
         <article class="feature-item">
-          <span class="feature-tag">01 // AI BODY LOCK</span>
-          <p>จับโครงกระดูก ศีรษะ และลำตัวคนจริงผ่านกล้อง แยก Headshot x2</p>
+          <span class="feature-tag">01 // 1ST-PERSON WEAPONS</span>
+          <p>โมเดลปืน 3 แบบมีแรงดีด ปลอกกระสุนกระเด็น แสงปากกระบอก และอนิเมชันรีโหลด</p>
         </article>
         <article class="feature-item">
-          <span class="feature-tag">02 // GPS &amp; COMPASS</span>
-          <p>แถบเข็มทิศ + มินิเรดาร์ + แผนที่สด แสดงทิศทางและระยะเพื่อนเป็นเมตร</p>
+          <span class="feature-tag">02 // LIVE SHIELD &amp; HP</span>
+          <p>แถบเกราะ + แถบเลือดของตัวเองและผู้เล่นทุกคน พร้อมแถบเลือดลอยบนหัวเป้าหมาย</p>
         </article>
         <article class="feature-item">
-          <span class="feature-tag">03 // DIRECT P2P</span>
-          <p>สร้างห้องรับ QR Code แชร์ให้เพื่อนเข้าเล่นออนไลน์ได้ทันที</p>
+          <span class="feature-tag">03 // GPS &amp; AI BODY LOCK</span>
+          <p>ตรวจจับศีรษะและลำตัวคนจริงผ่านกล้อง + เรดาร์และเข็มทิศระบุพิกัดเพื่อนสด</p>
         </article>
       </section>
     </div>
@@ -170,7 +178,10 @@
       <div id="hit-direction" class="hit-direction" aria-hidden="true"></div>
     </div>
 
-    <!-- Subtle Tactical Visor Edge Frame & Sniper Scope Overlay -->
+    <!-- First-Person 3D-Style Animated Weapon Viewmodel Canvas -->
+    <canvas id="weapon-canvas" class="weapon-canvas" aria-hidden="true"></canvas>
+
+    <!-- Subtle Optical Helmet Visor Frame & Sniper Scope Overlay -->
     <div class="visor-frame" aria-hidden="true">
       <span class="visor-corner visor-corner--tl"></span>
       <span class="visor-corner visor-corner--tr"></span>
@@ -184,7 +195,7 @@
       <span class="scope-tag mono">OPTIC 2.0X // BALLISTIC</span>
     </div>
 
-    <!-- Camera Fallback Banner (docked safely above bottom HUD, never scaled) -->
+    <!-- Camera Fallback Banner (docked safely away from crosshair) -->
     <div id="camera-fallback" class="camera-fallback" hidden>
       <p id="camera-fallback-msg">ไม่สามารถเปิดกล้องได้ — กำลังใช้โหมดจำลองสนามรบ</p>
       <button id="btn-retry-camera" class="btn btn--secondary btn--sm" type="button">ลองเปิดกล้องอีกครั้ง</button>
@@ -204,7 +215,7 @@
       <div id="lock-label" class="lock-label" hidden>LOCKED</div>
     </div>
 
-    <!-- Floating Damage Numbers & Kill Streak Banner -->
+    <!-- Floating Damage Numbers & Elimination Banner -->
     <div id="damage-float-layer" class="damage-float-layer" aria-hidden="true"></div>
     <div id="elim-banner" class="elim-banner" aria-live="polite" hidden>
       <span id="elim-banner-tag" class="elim-banner-tag mono">ELIMINATED</span>
@@ -214,7 +225,7 @@
 
     <!-- TOP HUD BAR -->
     <header class="hud-top">
-      <!-- Chamfered Tactical Mini-Radar (tap to expand full map) -->
+      <!-- Chamfered Tactical Mini-Radar -->
       <button id="btn-open-map" class="radar-widget" type="button" aria-label="เปิดแผนที่ GPS เต็มจอ">
         <canvas id="radar-canvas" width="176" height="176"></canvas>
         <span id="radar-range-label" class="radar-meta">50M</span>
@@ -222,7 +233,7 @@
         <span class="radar-tap-hint mono">MAP</span>
       </button>
 
-      <!-- Top-Center Modern FPS Scrolling Compass Tape + Match Telemetry -->
+      <!-- Top-Center Scrolling Tactical Compass Ribbon + Match Strip -->
       <div class="hud-center-top">
         <div class="compass-tape-wrap" aria-label="แถบเข็มทิศยุทธวิธี">
           <canvas id="compass-tape" width="320" height="36"></canvas>
@@ -240,7 +251,7 @@
         </div>
       </div>
 
-      <!-- Top-Right Compact Tactical Controls (Fullscreen, Compass, Camera, Torch, Exit) -->
+      <!-- Top-Right Tactical Utility Column -->
       <div class="hud-top-right">
         <button id="btn-fullscreen" class="icon-btn icon-btn--accent icon-btn--fs" type="button" title="เต็มจอ / ออกเต็มจอ" aria-label="สลับโหมดเต็มจอ">
           <svg class="fs-icon-expand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -290,27 +301,36 @@
     <!-- Kill Feed (Right side below icons) -->
     <div id="kill-feed" class="kill-feed" aria-live="polite"></div>
 
-    <!-- Nearby Friends / Target Lock Selector Strip (Left side below radar) -->
-    <div id="target-strip" class="target-strip" aria-label="ล็อกเป้าเพื่อน"></div>
+    <!-- Live Squad / Enemy Health Bars & Target Lock Cards (Left side below radar) -->
+    <div id="target-strip" class="target-strip" aria-label="แถบเลือดผู้เล่นอื่นและล็อกเป้า"></div>
 
     <!-- Solo Practice Controls -->
     <div id="solo-controls" class="solo-controls" hidden>
-      <button id="btn-toggle-bot" class="chip-btn chip-btn--active" type="button">เป้าจำลอง AR: เปิด</button>
+      <button id="btn-toggle-bot" class="chip-btn chip-btn--active" type="button">เป้า AR: เปิด</button>
     </div>
 
     <!-- BOTTOM MODERN FPS COMBAT HUD -->
     <footer class="hud-bottom">
-      <!-- Bottom-Left: Operator Vitals + K/D + Weapon Selector -->
+      <!-- Bottom-Left: Dual Shield + Health Bars + K/D + Weapon Selector -->
       <div class="hud-vitals">
         <div class="vitals-top-row">
           <div class="hp-num-wrap">
             <span class="hp-plus">+</span>
             <span id="hp-value" class="hp-num mono">100</span>
+            <span class="shield-chip mono" title="เกราะยุทธวิธี">
+              <span class="shield-icon">◆</span><span id="shield-value">50</span>
+            </span>
           </div>
           <div class="kd-badge mono" id="hud-kd-badge">0K / 0D</div>
         </div>
 
-        <div class="hp-track">
+        <!-- Tactical Shield Bar (Cyan) -->
+        <div class="shield-track" aria-label="แถบเกราะ">
+          <div id="shield-fill" class="shield-fill" style="width: 100%"></div>
+        </div>
+
+        <!-- Health Bar (Emerald -> Amber -> Crimson with delayed trail) -->
+        <div class="hp-track" aria-label="แถบเลือด">
           <div id="hp-trail" class="hp-trail" style="width: 100%"></div>
           <div id="hp-fill" class="hp-fill" style="width: 100%"></div>
         </div>
@@ -330,7 +350,7 @@
         </div>
       </div>
 
-      <!-- Bottom-Right: Magazine Telemetry + Tactical Aux + Trigger -->
+      <!-- Bottom-Right: Weapon Telemetry + Aux + Two-Stage Fire Trigger -->
       <div class="hud-combat-right">
         <div class="weapon-panel">
           <div class="weapon-title-row">
@@ -364,14 +384,22 @@
       </div>
     </footer>
 
-    <!-- ELIMINATED / RESPAWN OVERLAY -->
+    <!-- ELIMINATED / BUG-FREE CIRCULAR RESPAWN OVERLAY -->
     <div id="respawn-overlay" class="respawn-overlay" hidden>
       <div class="respawn-card">
         <p class="respawn-tag mono">KIA // ELIMINATED</p>
         <h2>คุณถูกยิงล้ม!</h2>
         <p id="killed-by-text" class="respawn-sub">โดย —</p>
-        <div class="respawn-timer mono" id="respawn-countdown">5</div>
-        <p class="respawn-hint">กำลังกลับเข้าสู่สนามรบอัตโนมัติ…</p>
+
+        <div class="respawn-ring-wrap">
+          <svg class="respawn-ring-svg" viewBox="0 0 120 120" aria-hidden="true">
+            <circle class="respawn-ring-bg" cx="60" cy="60" r="52" />
+            <circle id="respawn-ring-progress" class="respawn-ring-fg" cx="60" cy="60" r="52" />
+          </svg>
+          <div class="respawn-timer mono" id="respawn-countdown">5.0</div>
+        </div>
+
+        <p id="respawn-hint-text" class="respawn-hint">กำลังคืนชีพอัตโนมัติพร้อมเกราะเต็ม…</p>
       </div>
     </div>
   </section>
@@ -451,6 +479,6 @@
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js" defer></script>
 
   <!-- App ES Module Entry -->
-  <script type="module" src="js/app.js?v=2"></script>
+  <script type="module" src="js/app.js?v=3"></script>
 </body>
 </html>

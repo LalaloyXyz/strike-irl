@@ -37,6 +37,7 @@ export class BodyDetector {
       vy: 0.035,
       scale: 1,
       hp: 100,
+      shield: 50,
       flashUntil: 0,
       lastTime: performance.now(),
     };
@@ -103,13 +104,18 @@ export class BodyDetector {
   }
 
   hitBot(damage) {
-    this.botState.hp -= damage;
+    let rem = damage;
+    const shieldHit = Math.min(this.botState.shield, rem);
+    this.botState.shield = Math.max(0, this.botState.shield - shieldHit);
+    rem -= shieldHit;
+    this.botState.hp = Math.max(0, this.botState.hp - rem);
     this.botState.flashUntil = performance.now() + 180;
     if (this.botState.hp <= 0) {
-      // Respawn bot at a new spot
+      // Respawn bot at a new spot with full HP + Shield
       this.botState.hp = 100;
+      this.botState.shield = 50;
       this.botState.x = 0.22 + Math.random() * 0.56;
-      this.botState.y = 0.36 + Math.random() * 0.24;
+      this.botState.y = 0.34 + Math.random() * 0.22;
       this.botState.vx = (Math.random() > 0.5 ? 1 : -1) * (0.08 + Math.random() * 0.08);
       return true; // eliminated
     }
@@ -286,6 +292,7 @@ export class BodyDetector {
         score: 1,
         isBot: true,
         botHp: this.botState.hp,
+        botShield: this.botState.shield,
         flashing: now < this.botState.flashUntil,
       });
     }
@@ -317,14 +324,13 @@ export class BodyDetector {
     return this.lockState;
   }
 
-  renderOverlay(canvas, zoomFactor = 1) {
+  renderOverlay(canvas, zoomFactor = 1, lockedEnemy = null) {
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     const w = canvas.width;
     const h = canvas.height;
     ctx.clearRect(0, 0, w, h);
 
-    // Compute crosshair check at center (zoom scales visual stage, so tolerance tightens slightly)
     const lock = this.evaluateCrosshair(w, h, Math.max(14, 24 / zoomFactor));
 
     for (const t of this.targets) {
@@ -337,12 +343,10 @@ export class BodyDetector {
           ? '#38bdf8'
           : '#10b981';
 
-      // Draw AR Training Bot silhouette if bot target
       if (t.isBot) {
         drawBotSilhouette(ctx, t, accent);
       }
 
-      // Draw subtle tactical skeleton lines if MoveNet keypoints available
       if (t.kpMap) {
         ctx.strokeStyle = isLockedTarget ? 'rgba(239, 68, 68, 0.72)' : 'rgba(16, 185, 129, 0.52)';
         ctx.lineWidth = 2;
@@ -358,10 +362,8 @@ export class BodyDetector {
         }
       }
 
-      // Corner brackets around body box
       drawCornerBrackets(ctx, t.bodyBox, accent, isLockedTarget ? 2.5 : 1.75);
 
-      // Head critical zone indicator
       if (t.headBox) {
         const hx = t.headBox.x + t.headBox.w / 2;
         const hy = t.headBox.y + t.headBox.h / 2;
@@ -373,28 +375,83 @@ export class BodyDetector {
         ctx.stroke();
       }
 
-      // Compact tag above target
-      const tagText = t.isBot
-        ? `AR BOT · ${t.botHp} HP`
-        : isLockedTarget
+      // Floating FPS Nameplate + Shield & HP Bar above target
+      const topY = Math.max(44, (t.headBox ? t.headBox.y : t.bodyBox.y) - 10);
+      const centerX = Math.max(66, Math.min(w - 66, t.bodyBox.x + t.bodyBox.w / 2));
+
+      if (t.isBot) {
+        drawFloatingHealthBar(ctx, centerX, topY, 'AR TARGET BOT', t.botHp, 100, t.botShield, 50, accent);
+      } else if (lockedEnemy && isLockedTarget) {
+        const zoneTag = lock.zone === 'HEAD' ? `${lockedEnemy.name} · HEAD x2` : lockedEnemy.name;
+        drawFloatingHealthBar(
+          ctx,
+          centerX,
+          topY,
+          zoneTag,
+          lockedEnemy.hp ?? 100,
+          100,
+          lockedEnemy.shield ?? 0,
+          50,
+          accent
+        );
+      } else {
+        const tagText = isLockedTarget
           ? lock.zone === 'HEAD'
             ? 'LOCK: HEAD x2'
             : 'LOCK: BODY'
           : `HUMAN ${Math.round(t.score * 100)}%`;
 
-      ctx.font = 'bold 11px "JetBrains Mono", monospace';
-      const tw = ctx.measureText(tagText).width + 12;
-      const tx = Math.max(8, Math.min(w - tw - 8, t.bodyBox.x));
-      const ty = Math.max(26, (t.headBox ? t.headBox.y : t.bodyBox.y) - 8);
-
-      ctx.fillStyle = 'rgba(11, 14, 17, 0.78)';
-      ctx.fillRect(tx, ty - 16, tw, 18);
-      ctx.fillStyle = accent;
-      ctx.fillText(tagText, tx + 6, ty - 3);
+        ctx.font = 'bold 11px "JetBrains Mono", monospace';
+        const tw = ctx.measureText(tagText).width + 12;
+        const tx = Math.max(8, Math.min(w - tw - 8, centerX - tw / 2));
+        ctx.fillStyle = 'rgba(8, 12, 16, 0.82)';
+        ctx.fillRect(tx, topY - 18, tw, 18);
+        ctx.fillStyle = accent;
+        ctx.fillText(tagText, tx + 6, topY - 5);
+      }
     }
 
     return lock;
   }
+}
+
+function drawFloatingHealthBar(ctx, cx, bottomY, label, hp, maxHp, shield, maxShield, accent) {
+  const barW = 112;
+  const x = cx - barW / 2;
+
+  ctx.save();
+  // Backdrop pill
+  ctx.fillStyle = 'rgba(7, 10, 14, 0.84)';
+  ctx.beginPath();
+  ctx.roundRect(x - 6, bottomY - 34, barW + 12, 32, 6);
+  ctx.fill();
+
+  // Name & HP text
+  ctx.font = 'bold 10px "JetBrains Mono", monospace';
+  ctx.fillStyle = '#f2f6f4';
+  ctx.textAlign = 'left';
+  ctx.fillText(label.slice(0, 16), x, bottomY - 22);
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = accent;
+  ctx.fillText(`${Math.round(hp)}`, x + barW, bottomY - 22);
+
+  // Shield mini-bar (cyan)
+  const shieldFrac = Math.max(0, Math.min(1, shield / maxShield));
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+  ctx.fillRect(x, bottomY - 16, barW, 4);
+  if (shieldFrac > 0) {
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(x, bottomY - 16, barW * shieldFrac, 4);
+  }
+
+  // Health bar (crimson/amber)
+  const hpFrac = Math.max(0, Math.min(1, hp / maxHp));
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+  ctx.fillRect(x, bottomY - 10, barW, 5);
+  ctx.fillStyle = hpFrac > 0.5 ? '#ef4444' : '#f59e0b';
+  ctx.fillRect(x, bottomY - 10, barW * hpFrac, 5);
+  ctx.restore();
 }
 
 function pointInBox(px, py, box, pad = 0) {

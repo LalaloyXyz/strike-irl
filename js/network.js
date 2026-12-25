@@ -1,9 +1,13 @@
-// Serverless WebRTC P2P Multiplayer via PeerJS (Host-Star Topology + Sensor-Fusion Hit Resolution)
+// Serverless WebRTC P2P Multiplayer via PeerJS
+// Authoritative Host-Star Topology + Shield/Armor + Bug-Free Timestamp Respawn Sync
 
-import { getBearingDegrees, getDistanceMeters, getRelativeAngle } from './geo.js?v=2';
+import { getBearingDegrees, getDistanceMeters, getRelativeAngle } from './geo.js?v=3';
 
 const PEER_PREFIX = 'realarena-v1-';
 const ROOM_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+export const RESPAWN_DURATION_MS = 5000;
+export const MAX_HP = 100;
+export const MAX_SHIELD = 50;
 
 const ICE_CONFIG = {
   iceServers: [
@@ -41,7 +45,6 @@ export function resolveShotTarget({
 
   if (enemies.length === 0) return null;
 
-  // 1. Honor explicit manual target lock (helpful indoors)
   if (manualTargetId) {
     const manual = enemies.find((e) => e.id === manualTargetId);
     if (manual) {
@@ -53,7 +56,6 @@ export function resolveShotTarget({
     }
   }
 
-  // 2. GPS + Compass bearing sensor fusion
   if (myGps && myGps.lat != null) {
     const scored = enemies
       .map((e) => {
@@ -78,14 +80,30 @@ export function resolveShotTarget({
       }
     }
 
-    // Fallback to nearest enemy with GPS
     if (withGps.length > 0) {
       return { player: withGps[0].player, distance: withGps[0].distance, method: 'gps-nearest' };
     }
   }
 
-  // 3. No GPS lock yet (e.g. indoor play) -> pick first alive enemy
   return { player: enemies[0], distance: null, method: 'fallback' };
+}
+
+function makePlayer(id, name, team) {
+  return {
+    id,
+    name: String(name || 'Operator').slice(0, 16),
+    team: team === 'blue' ? 'blue' : 'red',
+    hp: MAX_HP,
+    shield: MAX_SHIELD,
+    kills: 0,
+    deaths: 0,
+    respawnRemainingMs: 0,
+    lastDamagedAt: 0,
+    killedBy: '',
+    gps: null,
+    heading: 0,
+    lastSeen: Date.now(),
+  };
 }
 
 export class ArenaNetwork {
@@ -103,16 +121,16 @@ export class ArenaNetwork {
     this.isSolo = false;
     this.roomCode = '';
     this.myId = '';
-    this.myName = 'Player';
+    this.myName = 'Operator';
     this.myTeam = 'red';
     this.matchMode = 'ffa';
 
-    // Host state
-    this.conns = new Map(); // peerId -> DataConnection
-    this.hostConn = null; // client -> host DataConnection
-    this.players = {}; // id -> { id, name, team, hp, kills, deaths, gps, heading, lastSeen }
-    this.pings = []; // { lat, lng, by, ts }
-    this.respawnTimers = new Map();
+    this.conns = new Map();
+    this.hostConn = null;
+    this.players = {};
+    this.pings = [];
+    this.respawnDeadlines = new Map(); // playerId -> host monotonic Date.now() deadline
+    this.hostTickerId = null;
   }
 
   startSolo({ name, team, matchMode }) {
@@ -126,19 +144,10 @@ export class ArenaNetwork {
     this.matchMode = matchMode;
 
     this.players = {
-      [this.myId]: {
-        id: this.myId,
-        name,
-        team,
-        hp: 100,
-        kills: 0,
-        deaths: 0,
-        gps: null,
-        heading: 0,
-        lastSeen: Date.now(),
-      },
+      [this.myId]: makePlayer(this.myId, name, team),
     };
     this.pings = [];
+    this._startHostTicker();
     this._emitState();
   }
 
@@ -154,7 +163,6 @@ export class ArenaNetwork {
     this.myTeam = team;
     this.matchMode = matchMode;
 
-    // Try up to 3 room codes in case of rare PeerJS ID collision
     let lastErr = null;
     for (let attempt = 0; attempt < 3; attempt++) {
       const code = generateRoomCode(5);
@@ -175,17 +183,7 @@ export class ArenaNetwork {
     }
 
     this.players = {
-      [this.myId]: {
-        id: this.myId,
-        name: this.myName,
-        team: this.myTeam,
-        hp: 100,
-        kills: 0,
-        deaths: 0,
-        gps: null,
-        heading: 0,
-        lastSeen: Date.now(),
-      },
+      [this.myId]: makePlayer(this.myId, this.myName, this.myTeam),
     };
     this.pings = [];
 
@@ -197,6 +195,7 @@ export class ArenaNetwork {
       } catch {}
     });
 
+    this._startHostTicker();
     this._emitState();
     return this.roomCode;
   }
@@ -254,6 +253,57 @@ export class ArenaNetwork {
     return cleanCode;
   }
 
+  _startHostTicker() {
+    if (this.hostTickerId) clearInterval(this.hostTickerId);
+    // Unified 500ms authoritative simulation loop on Host:
+    // 1. Processes respawns reliably (never misses or double-fires even if mobile browser throttles timeouts)
+    // 2. Regenerates shield (+5/sec after 6s out of combat)
+    this.hostTickerId = setInterval(() => {
+      if (!this.isHost) return;
+      const now = Date.now();
+      let changed = false;
+
+      for (const p of Object.values(this.players)) {
+        // Check respawn deadline
+        const deadline = this.respawnDeadlines.get(p.id);
+        if (p.hp <= 0) {
+          if (!deadline) {
+            this.respawnDeadlines.set(p.id, now + RESPAWN_DURATION_MS);
+            p.respawnRemainingMs = RESPAWN_DURATION_MS;
+            changed = true;
+          } else {
+            const rem = Math.max(0, deadline - now);
+            if (rem <= 0) {
+              this.respawnDeadlines.delete(p.id);
+              p.hp = MAX_HP;
+              p.shield = MAX_SHIELD;
+              p.respawnRemainingMs = 0;
+              p.killedBy = '';
+              changed = true;
+            } else {
+              p.respawnRemainingMs = rem;
+            }
+          }
+        } else {
+          if (deadline) this.respawnDeadlines.delete(p.id);
+          if (p.respawnRemainingMs !== 0) {
+            p.respawnRemainingMs = 0;
+            changed = true;
+          }
+          // Out-of-combat tactical shield recharge
+          if (p.shield < MAX_SHIELD && now - (p.lastDamagedAt || 0) >= 6000) {
+            p.shield = Math.min(MAX_SHIELD, p.shield + 5);
+            changed = true;
+          }
+        }
+      }
+
+      if (changed) {
+        this._broadcastState();
+      }
+    }, 500);
+  }
+
   _openPeer(id) {
     return new Promise((resolve, reject) => {
       const peer = new window.Peer(id, {
@@ -296,6 +346,7 @@ export class ArenaNetwork {
 
     const cleanup = () => {
       this.conns.delete(conn.peer);
+      this.respawnDeadlines.delete(conn.peer);
       if (this.players[conn.peer]) {
         const leftName = this.players[conn.peer].name;
         delete this.players[conn.peer];
@@ -317,17 +368,7 @@ export class ArenaNetwork {
     const senderId = conn.peer;
 
     if (type === 'JOIN') {
-      this.players[senderId] = {
-        id: senderId,
-        name: String(payload?.name || 'ผู้เล่น').slice(0, 16),
-        team: payload?.team === 'blue' ? 'blue' : 'red',
-        hp: 100,
-        kills: 0,
-        deaths: 0,
-        gps: null,
-        heading: 0,
-        lastSeen: Date.now(),
-      };
+      this.players[senderId] = makePlayer(senderId, payload?.name, payload?.team);
       const joinedText = `${this.players[senderId].name} เข้าร่วมสนามรบ`;
       this._broadcast({ type: 'KILL_FEED', payload: { text: joinedText } });
       this.onKillEvent?.(joinedText);
@@ -347,6 +388,21 @@ export class ArenaNetwork {
 
     if (type === 'SHOT_HIT') {
       this._applyHitAuthoritative(senderId, payload);
+      return;
+    }
+
+    if (type === 'RESPAWN_REQUEST') {
+      const p = this.players[senderId];
+      if (!p || p.hp > 0) return;
+      const deadline = this.respawnDeadlines.get(senderId) || 0;
+      if (Date.now() >= deadline - 150) {
+        this.respawnDeadlines.delete(senderId);
+        p.hp = MAX_HP;
+        p.shield = MAX_SHIELD;
+        p.respawnRemainingMs = 0;
+        p.killedBy = '';
+        this._broadcastState();
+      }
       return;
     }
 
@@ -415,6 +471,25 @@ export class ArenaNetwork {
     }
   }
 
+  requestRespawn() {
+    if (this.isSolo || this.isHost) {
+      const me = this.players[this.myId];
+      const deadline = this.respawnDeadlines.get(this.myId) || 0;
+      if (me && me.hp <= 0 && Date.now() >= deadline - 150) {
+        this.respawnDeadlines.delete(this.myId);
+        me.hp = MAX_HP;
+        me.shield = MAX_SHIELD;
+        me.respawnRemainingMs = 0;
+        me.killedBy = '';
+        this._broadcastState();
+      }
+      return;
+    }
+    if (this.hostConn && this.hostConn.open) {
+      this.hostConn.send({ type: 'RESPAWN_REQUEST' });
+    }
+  }
+
   sendRallyPing(lat, lng) {
     const payload = { lat, lng, by: this.myName, ts: Date.now() };
     if (this.isSolo) {
@@ -432,10 +507,14 @@ export class ArenaNetwork {
 
   resetScores() {
     if (!this.isHost) return;
+    this.respawnDeadlines.clear();
     Object.values(this.players).forEach((p) => {
       p.kills = 0;
       p.deaths = 0;
-      p.hp = 100;
+      p.hp = MAX_HP;
+      p.shield = MAX_SHIELD;
+      p.respawnRemainingMs = 0;
+      p.killedBy = '';
     });
     const text = 'หัวห้องรีเซ็ตคะแนนเริ่มรอบใหม่!';
     this._broadcast({ type: 'KILL_FEED', payload: { text } });
@@ -463,29 +542,26 @@ export class ArenaNetwork {
     if (!shooter || !target || target.hp <= 0 || shooter.hp <= 0) return;
     if (this.matchMode === 'tdm' && shooter.team === target.team) return;
 
-    const dmg = Math.max(5, Math.min(100, Number(payload.damage) || 25));
-    target.hp = Math.max(0, target.hp - dmg);
+    const dmg = Math.max(5, Math.min(150, Number(payload.damage) || 25));
+    target.lastDamagedAt = Date.now();
+
+    // Absorb damage with Tactical Shield first, overflow into HP
+    let remainingDmg = dmg;
+    const shieldAbsorbed = Math.min(target.shield || 0, remainingDmg);
+    target.shield = Math.max(0, (target.shield || 0) - shieldAbsorbed);
+    remainingDmg -= shieldAbsorbed;
+
+    target.hp = Math.max(0, target.hp - remainingDmg);
     const eliminated = target.hp === 0;
 
     if (eliminated) {
       shooter.kills += 1;
       target.deaths += 1;
-
-      // Auto-respawn after 5 seconds
-      if (this.respawnTimers.has(target.id)) {
-        clearTimeout(this.respawnTimers.get(target.id));
-      }
-      const timer = setTimeout(() => {
-        if (this.players[target.id]) {
-          this.players[target.id].hp = 100;
-          this._broadcastState();
-        }
-        this.respawnTimers.delete(target.id);
-      }, 5000);
-      this.respawnTimers.set(target.id, timer);
+      target.killedBy = shooter.name;
+      target.respawnRemainingMs = RESPAWN_DURATION_MS;
+      this.respawnDeadlines.set(target.id, Date.now() + RESPAWN_DURATION_MS);
     }
 
-    // Compute shooter bearing from target's perspective for directional hit indicator
     let fromBearing = null;
     if (target.gps && shooter.gps) {
       fromBearing = getBearingDegrees(target.gps.lat, target.gps.lng, shooter.gps.lat, shooter.gps.lng);
@@ -498,13 +574,15 @@ export class ArenaNetwork {
       targetName: target.name,
       zone: payload.zone || 'BODY',
       damage: dmg,
+      shieldBroken: shieldAbsorbed > 0 && target.shield === 0,
       remainingHp: target.hp,
+      remainingShield: target.shield,
+      respawnDurationMs: eliminated ? RESPAWN_DURATION_MS : 0,
       eliminated,
       fromBearing,
       weaponName: payload.weaponName || '',
     };
 
-    // Notify victim
     if (target.id === this.myId) {
       this.onHitReceived?.(hitPayload);
     } else {
@@ -514,7 +592,6 @@ export class ArenaNetwork {
       }
     }
 
-    // Notify shooter
     if (shooterId === this.myId) {
       this.onHitConfirmed?.(hitPayload);
     } else {
@@ -524,7 +601,6 @@ export class ArenaNetwork {
       }
     }
 
-    // Kill feed
     if (eliminated) {
       const tag = payload.zone === 'HEAD' ? ' [HEADSHOT]' : '';
       const text = `${shooter.name} ยิง ${target.name} ล้ม!${tag}`;
@@ -546,6 +622,14 @@ export class ArenaNetwork {
   }
 
   _broadcastState() {
+    const now = Date.now();
+    // Refresh exact respawnRemainingMs on every broadcast so clients never drift
+    for (const [pid, deadline] of this.respawnDeadlines.entries()) {
+      if (this.players[pid] && this.players[pid].hp <= 0) {
+        this.players[pid].respawnRemainingMs = Math.max(0, deadline - now);
+      }
+    }
+
     const snapshot = {
       matchMode: this.matchMode,
       players: this.players,
@@ -568,10 +652,11 @@ export class ArenaNetwork {
   }
 
   destroy() {
-    for (const timer of this.respawnTimers.values()) {
-      clearTimeout(timer);
+    if (this.hostTickerId) {
+      clearInterval(this.hostTickerId);
+      this.hostTickerId = null;
     }
-    this.respawnTimers.clear();
+    this.respawnDeadlines.clear();
     for (const conn of this.conns.values()) {
       try {
         conn.close();
