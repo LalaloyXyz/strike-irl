@@ -1,4 +1,4 @@
-// REAL ARENA — Main AR Shooter Controller
+// REAL ARENA — Modern Tactical AR FPS Controller
 
 import { audio } from './audio.js';
 import { BodyDetector } from './ai-detector.js';
@@ -15,8 +15,9 @@ import { ArenaNetwork, resolveShotTarget } from './network.js';
 const WEAPONS = {
   rifle: {
     id: 'rifle',
-    name: 'MK-18 Pulse',
+    name: 'MK-18 PULSE',
     maxAmmo: 30,
+    pips: 15,
     bodyDmg: 25,
     headDmg: 55,
     cooldownMs: 170,
@@ -25,8 +26,9 @@ const WEAPONS = {
   },
   pistol: {
     id: 'pistol',
-    name: 'Viper-9',
+    name: 'VIPER-9 TAC',
     maxAmmo: 12,
+    pips: 12,
     bodyDmg: 30,
     headDmg: 65,
     cooldownMs: 240,
@@ -35,8 +37,9 @@ const WEAPONS = {
   },
   sniper: {
     id: 'sniper',
-    name: 'VX-7 Precision',
+    name: 'VX-7 PRECISION',
     maxAmmo: 5,
+    pips: 5,
     bodyDmg: 60,
     headDmg: 100,
     cooldownMs: 780,
@@ -54,10 +57,12 @@ const teamField = document.getElementById('team-field');
 const teamSelect = document.getElementById('team-select');
 const roomCodeInput = document.getElementById('room-code-input');
 const lobbyStatus = document.getElementById('lobby-status');
+const loadoutCards = Array.from(document.querySelectorAll('[data-lobby-weapon]'));
 
 const btnCreateRoom = document.getElementById('btn-create-room');
 const btnJoinRoom = document.getElementById('btn-join-room');
 const btnSoloMode = document.getElementById('btn-solo-mode');
+const btnLobbyFullscreen = document.getElementById('btn-lobby-fullscreen');
 
 const viewportStage = document.getElementById('viewport-stage');
 const cameraVideo = document.getElementById('camera-video');
@@ -65,6 +70,7 @@ const arCanvas = document.getElementById('ar-canvas');
 const cameraFallback = document.getElementById('camera-fallback');
 const cameraFallbackMsg = document.getElementById('camera-fallback-msg');
 const btnRetryCamera = document.getElementById('btn-retry-camera');
+const scopeOverlay = document.getElementById('scope-overlay');
 
 const muzzleFlash = document.getElementById('muzzle-flash');
 const damageVignette = document.getElementById('damage-vignette');
@@ -73,10 +79,15 @@ const crosshair = document.getElementById('crosshair');
 const hitmarker = document.getElementById('hitmarker');
 const lockLabel = document.getElementById('lock-label');
 const hitCallout = document.getElementById('hit-callout');
+const damageFloatLayer = document.getElementById('damage-float-layer');
+const elimBanner = document.getElementById('elim-banner');
+const elimBannerTag = document.getElementById('elim-banner-tag');
+const elimBannerText = document.getElementById('elim-banner-text');
 
 const radarCanvas = document.getElementById('radar-canvas');
 const radarRangeLabel = document.getElementById('radar-range-label');
 const gpsBadge = document.getElementById('gps-badge');
+const compassTapeCanvas = document.getElementById('compass-tape');
 const compassHeadingEl = document.getElementById('compass-heading');
 const aiStatusPill = document.getElementById('ai-status-pill');
 const hudRoomCode = document.getElementById('hud-room-code');
@@ -85,6 +96,7 @@ const hudPeerCount = document.getElementById('hud-peer-count');
 const btnOpenMap = document.getElementById('btn-open-map');
 const btnOpenInvite = document.getElementById('btn-open-invite');
 const btnOpenScoreboard = document.getElementById('btn-open-scoreboard');
+const btnFullscreen = document.getElementById('btn-fullscreen');
 const btnCompassPerm = document.getElementById('btn-compass-perm');
 const btnFlipCamera = document.getElementById('btn-flip-camera');
 const btnToggleTorch = document.getElementById('btn-toggle-torch');
@@ -97,9 +109,13 @@ const btnToggleBot = document.getElementById('btn-toggle-bot');
 
 const hpValueEl = document.getElementById('hp-value');
 const hpFillEl = document.getElementById('hp-fill');
+const hpTrailEl = document.getElementById('hp-trail');
+const hudKdBadge = document.getElementById('hud-kd-badge');
 const myCoordsText = document.getElementById('my-coords-text');
+const activeWeaponNameEl = document.getElementById('active-weapon-name');
 const ammoCurrentEl = document.getElementById('ammo-current');
 const ammoMaxEl = document.getElementById('ammo-max');
+const ammoPipsEl = document.getElementById('ammo-pips');
 const btnZoom = document.getElementById('btn-zoom');
 const btnReload = document.getElementById('btn-reload');
 const btnFire = document.getElementById('btn-fire');
@@ -137,10 +153,11 @@ const btnResetScores = document.getElementById('btn-reset-scores');
 // Runtime State
 const state = {
   inArena: false,
-  facingMode: 'environment', // 'environment' | 'user'
+  facingMode: 'environment',
   stream: null,
   torchOn: false,
   zoomed: false,
+  preferredWeapon: 'rifle',
   weaponId: 'rifle',
   ammo: { rifle: 30, pistol: 12, sniper: 5 },
   reloading: false,
@@ -163,17 +180,79 @@ const state = {
   soloKills: 0,
 };
 
-// Subsystems
+// ==================== FULLSCREEN CONTROLLER ====================
+function isFullscreenActive() {
+  return Boolean(
+    document.fullscreenElement ||
+    document.webkitFullscreenElement ||
+    document.mozFullScreenElement ||
+    document.msFullscreenElement
+  );
+}
+
+async function toggleFullscreen() {
+  const el = document.documentElement;
+  try {
+    if (isFullscreenActive()) {
+      const exitFn =
+        document.exitFullscreen ||
+        document.webkitExitFullscreen ||
+        document.mozCancelFullScreen ||
+        document.msExitFullscreen;
+      if (exitFn) await exitFn.call(document);
+    } else {
+      const reqFn =
+        el.requestFullscreen ||
+        el.webkitRequestFullscreen ||
+        el.mozRequestFullScreen ||
+        el.msRequestFullscreen;
+      if (!reqFn) {
+        const msg = 'บน iPhone: กดปุ่มแชร์ (Share) → เพิ่มไปยังหน้าจอโฮม เพื่อเล่นเต็มจอ 100%';
+        if (state.inArena) pushKillFeed(msg);
+        else showLobbyStatus(msg, false);
+        return;
+      }
+      await reqFn.call(el);
+    }
+  } catch (err) {
+    const msg = 'ไม่สามารถเข้าโหมดเต็มจอได้ (บน iOS ใช้ เพิ่มไปยังหน้าจอโฮม)';
+    if (state.inArena) pushKillFeed(msg);
+    else showLobbyStatus(msg, false);
+    console.warn('Fullscreen toggle failed:', err);
+  } finally {
+    syncFullscreenUI();
+    setTimeout(resizeArCanvas, 120);
+  }
+}
+
+function syncFullscreenUI() {
+  const active = isFullscreenActive();
+
+  [btnFullscreen, btnLobbyFullscreen].forEach((btn) => {
+    if (!btn) return;
+    const expandIcon = btn.querySelector('.fs-icon-expand');
+    const compressIcon = btn.querySelector('.fs-icon-compress');
+    if (expandIcon) expandIcon.hidden = active;
+    if (compressIcon) compressIcon.hidden = !active;
+  });
+
+  btnFullscreen?.classList.toggle('icon-btn--active', active);
+  btnLobbyFullscreen?.classList.toggle('fs-pill-btn--active', active);
+  const lobbyLabel = btnLobbyFullscreen?.querySelector('span');
+  if (lobbyLabel) lobbyLabel.textContent = active ? 'ออกเต็มจอ' : 'เต็มจอ';
+}
+
+// ==================== SUBSYSTEMS ====================
 const detector = new BodyDetector({
   onStatus: (text, isReady) => {
-    aiStatusPill.textContent = text;
+    aiStatusPill.textContent = isReady ? 'AI LOCK READY' : text;
     aiStatusPill.classList.toggle('ai-pill--ready', Boolean(isReady));
   },
 });
 
 const geo = new GeoTracker({
   onGpsUpdate: (coords) => {
-    myCoordsText.textContent = `GPS: ${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)} (±${coords.accuracy}m)`;
+    myCoordsText.textContent = `GPS ${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)} (±${coords.accuracy}m)`;
     const now = Date.now();
     if (state.inArena && now - state.lastGpsBroadcastAt > 450) {
       state.lastGpsBroadcastAt = now;
@@ -201,10 +280,11 @@ const network = new ArenaNetwork({
     const me = rs.players[rs.myId];
     if (me) {
       updateMyHp(me.hp);
+      hudKdBadge.textContent = `${me.kills}K / ${me.deaths}D`;
     }
     const count = Object.keys(rs.players).length;
     hudRoomCode.textContent = rs.roomCode;
-    hudPeerCount.textContent = `${count} คน`;
+    hudPeerCount.textContent = `${count}P`;
     btnResetScores.hidden = !rs.isHost || rs.isSolo;
     renderTargetStrip();
     if (!scoreboardModal.hidden) renderScoreboard();
@@ -218,7 +298,6 @@ const network = new ArenaNetwork({
     damageVignette.classList.add('damage-vignette--active');
     setTimeout(() => damageVignette.classList.remove('damage-vignette--active'), 320);
 
-    // Directional hit indicator if shooter GPS known
     if (typeof hit.fromBearing === 'number') {
       const rel = getRelativeAngle(hit.fromBearing, geo.heading);
       hitDirection.style.transform = `rotate(${Math.round(rel)}deg)`;
@@ -238,10 +317,13 @@ const network = new ArenaNetwork({
     const isHead = hit.zone === 'HEAD';
     audio.playHitConfirm(isHead);
     flashHitmarker(isHead);
-    const label = hit.eliminated
-      ? `ELIMINATED ${hit.targetName}!`
-      : `${isHead ? 'HEADSHOT' : 'HIT'} ${hit.targetName} -${hit.damage}`;
-    showHitCallout(label, isHead);
+    spawnDamageNumber(hit.damage, isHead);
+
+    if (hit.eliminated) {
+      showElimBanner(isHead ? 'HEADSHOT ELIMINATION' : 'ELIMINATED', `${hit.targetName} +100`);
+    } else {
+      showHitCallout(`${isHead ? 'HEADSHOT' : 'HIT'} ${hit.targetName} -${hit.damage}`, isHead);
+    }
   },
   onKillEvent: (text) => {
     pushKillFeed(text);
@@ -267,7 +349,6 @@ function initLobby() {
     playerNameInput.value = savedName;
   }
 
-  // Deep-link auto-fill (?room=XXXXX)
   const params = new URLSearchParams(window.location.search);
   const invitedRoom = params.get('room');
   if (invitedRoom) {
@@ -279,14 +360,22 @@ function initLobby() {
     teamField.hidden = gameModeSelect.value !== 'tdm';
   });
 
+  loadoutCards.forEach((card) => {
+    card.addEventListener('click', () => {
+      state.preferredWeapon = card.dataset.lobbyWeapon || 'rifle';
+      loadoutCards.forEach((c) => c.classList.toggle('loadout-card--active', c === card));
+    });
+  });
+
   btnCreateRoom.addEventListener('click', handleCreateRoom);
   btnJoinRoom.addEventListener('click', handleJoinRoom);
   btnSoloMode.addEventListener('click', handleSoloMode);
+  btnLobbyFullscreen.addEventListener('click', toggleFullscreen);
 }
 
 function getPlayerProfile() {
   const raw = playerNameInput.value.trim();
-  const name = raw || `Player-${Math.floor(10 + Math.random() * 89)}`;
+  const name = raw || `Operator-${Math.floor(10 + Math.random() * 89)}`;
   localStorage.setItem('realarena_callsign', name);
   return {
     name: name.slice(0, 16),
@@ -374,12 +463,14 @@ async function enterArena({ showInviteOnStart = false }) {
     pistol: WEAPONS.pistol.maxAmmo,
     sniper: WEAPONS.sniper.maxAmmo,
   };
-  selectWeapon('rifle');
+  selectWeapon(state.preferredWeapon || 'rifle');
   updateMyHp(100);
+  hudKdBadge.textContent = '0K / 0D';
   respawnOverlay.hidden = true;
 
   lobbyScreen.classList.remove('screen--active');
   arenaScreen.classList.add('screen--active');
+  syncFullscreenUI();
 
   soloControlsEl.hidden = !state.roomState.isSolo;
   btnOpenInvite.hidden = state.roomState.isSolo;
@@ -387,7 +478,6 @@ async function enterArena({ showInviteOnStart = false }) {
     detector.setBotEnabled(false);
   }
 
-  // Start GPS & Compass
   geo.startGps();
   if (geo.needsCompassPermission() && !geo.hasCompass) {
     btnCompassPerm.hidden = false;
@@ -395,7 +485,6 @@ async function enterArena({ showInviteOnStart = false }) {
     geo.startCompass(false);
   }
 
-  // Start Camera + AI Detector
   await startCamera(state.facingMode);
   detector.init();
 
@@ -460,7 +549,6 @@ async function startCamera(facing = 'environment') {
     cameraVideo.classList.toggle('mirrored', facing === 'user');
     await cameraVideo.play().catch(() => {});
 
-    // Check torch capability (rear camera flash)
     const track = stream.getVideoTracks()[0];
     const caps = track?.getCapabilities?.();
     if (caps && caps.torch) {
@@ -511,7 +599,6 @@ function startGameLoop() {
   const tick = (now) => {
     if (!state.inArena) return;
 
-    // Run AI detection ~12-16 fps so mobile phones stay smooth & cool
     if (now - state.lastDetectAt >= 68) {
       state.lastDetectAt = now;
       detector.detectFrame(
@@ -525,7 +612,6 @@ function startGameLoop() {
     const zoomFactor = state.zoomed ? 1.85 : 1;
     const lock = detector.renderOverlay(arCanvas, zoomFactor);
 
-    // Update Crosshair & Fire Button Lock State
     const isLocked = Boolean(lock?.locked);
     const isHead = isLocked && lock.zone === 'HEAD';
     crosshair.classList.toggle('crosshair--locked', isLocked);
@@ -539,10 +625,11 @@ function startGameLoop() {
       lockLabel.hidden = true;
     }
 
-    // Render Mini Tactical GPS Radar
+    // Render Mini Tactical Radar + Scrolling Compass Tape
     const rs = state.roomState;
     const me = rs.players[rs.myId];
     geo.renderMiniRadar(radarCanvas, rs.myId, me?.team, rs.matchMode, rs.players, rs.pings);
+    geo.renderCompassTape(compassTapeCanvas, rs.myId, me?.team, rs.matchMode, rs.players, rs.pings);
 
     state.rafId = requestAnimationFrame(tick);
   };
@@ -555,6 +642,8 @@ function selectWeapon(id) {
   if (!WEAPONS[id]) return;
   state.weaponId = id;
   state.reloading = false;
+  activeWeaponNameEl.textContent = WEAPONS[id].name;
+
   weaponTabs.forEach((tab) => {
     tab.classList.toggle('weapon-tab--active', tab.dataset.weapon === id);
   });
@@ -567,14 +656,29 @@ function setZoom(enabled) {
   state.zoomed = Boolean(enabled);
   viewportStage.classList.toggle('viewport-stage--zoom', state.zoomed);
   viewportStage.style.setProperty('--zoom-scale', state.zoomed ? '1.85' : '1');
-  btnZoom.textContent = state.zoomed ? '2x' : '1x';
+  scopeOverlay.hidden = !state.zoomed;
+  btnZoom.textContent = state.zoomed ? 'ADS 2x' : 'ADS 1x';
   btnZoom.classList.toggle('aux-btn--active', state.zoomed);
 }
 
 function updateAmmoUI() {
   const w = WEAPONS[state.weaponId];
-  ammoCurrentEl.textContent = state.reloading ? '…' : String(state.ammo[state.weaponId]);
+  const current = state.ammo[state.weaponId];
+  const isLow = current <= Math.ceil(w.maxAmmo * 0.25);
+
+  ammoCurrentEl.textContent = state.reloading ? '…' : String(current);
+  ammoCurrentEl.classList.toggle('ammo-now--low', !state.reloading && isLow);
   ammoMaxEl.textContent = String(w.maxAmmo);
+
+  // Render segmented ammo pip bar
+  const totalPips = w.pips;
+  const filledPips = state.reloading ? 0 : Math.ceil((current / w.maxAmmo) * totalPips);
+  ammoPipsEl.innerHTML = '';
+  for (let i = 0; i < totalPips; i++) {
+    const pip = document.createElement('span');
+    pip.className = `ammo-pip${i >= filledPips ? ' ammo-pip--empty' : ''}${isLow && i < filledPips ? ' ammo-pip--low' : ''}`;
+    ammoPipsEl.appendChild(pip);
+  }
 }
 
 function reloadWeapon() {
@@ -585,7 +689,7 @@ function reloadWeapon() {
   state.reloading = true;
   audio.playReload();
   updateAmmoUI();
-  btnReload.textContent = 'กำลังรีโหลด…';
+  btnReload.textContent = 'รีโหลด…';
 
   setTimeout(() => {
     state.ammo[state.weaponId] = w.maxAmmo;
@@ -593,6 +697,15 @@ function reloadWeapon() {
     btnReload.textContent = 'รีโหลด';
     updateAmmoUI();
   }, w.reloadMs);
+}
+
+let bloomTimeout = null;
+function triggerCrosshairBloom() {
+  crosshair.classList.add('crosshair--bloom');
+  clearTimeout(bloomTimeout);
+  bloomTimeout = setTimeout(() => {
+    crosshair.classList.remove('crosshair--bloom');
+  }, 115);
 }
 
 function fireWeapon() {
@@ -614,8 +727,9 @@ function fireWeapon() {
   state.ammo[state.weaponId] -= 1;
   updateAmmoUI();
 
-  // Audio, haptic, muzzle flash & recoil
+  // Audio, haptic, bloom, muzzle flash & recoil
   audio.playShot(w.id);
+  triggerCrosshairBloom();
   if (navigator.vibrate) {
     navigator.vibrate(w.id === 'sniper' ? 55 : 22);
   }
@@ -626,7 +740,6 @@ function fireWeapon() {
   void viewportStage.offsetWidth;
   viewportStage.classList.add('viewport-stage--recoil');
 
-  // Evaluate AI body detection hit!
   const lock = detector.lockState;
   if (!lock || !lock.locked) {
     if (state.ammo[state.weaponId] === 0) reloadWeapon();
@@ -636,18 +749,22 @@ function fireWeapon() {
   const isHead = lock.zone === 'HEAD';
   const damage = isHead ? w.headDmg : w.bodyDmg;
 
-  // Case 1: Solo AR Bot or Real-Person test in Solo mode
+  // Case 1: Solo AR Bot or real-person test in Solo mode
   if (state.roomState.isSolo) {
     audio.playHitConfirm(isHead);
     flashHitmarker(isHead);
+    spawnDamageNumber(damage, isHead);
 
     if (lock.target?.isBot) {
       const killed = detector.hitBot(damage);
       if (killed) {
         state.soloKills += 1;
         const me = state.roomState.players[state.roomState.myId];
-        if (me) me.kills = state.soloKills;
-        showHitCallout(`ELIMINATED AR BOT!${isHead ? ' (HEADSHOT)' : ''}`, true);
+        if (me) {
+          me.kills = state.soloKills;
+          hudKdBadge.textContent = `${me.kills}K / ${me.deaths}D`;
+        }
+        showElimBanner(isHead ? 'HEADSHOT ELIMINATION' : 'TARGET ELIMINATED', `AR BOT #${state.soloKills}`);
         pushKillFeed(`ยิงเป้า AR ล้ม! รวม ${state.soloKills} ตัว`);
       } else {
         showHitCallout(`${isHead ? 'HEADSHOT' : 'HIT'} AR BOT -${damage}`, isHead);
@@ -660,7 +777,7 @@ function fireWeapon() {
     return;
   }
 
-  // Case 2: Online P2P Match -> Resolve which friend was hit via GPS + Compass Sensor Fusion
+  // Case 2: Online P2P Match
   const rs = state.roomState;
   const me = rs.players[rs.myId];
   const resolved = resolveShotTarget({
@@ -695,6 +812,7 @@ function updateMyHp(hp) {
   state.myHp = clamped;
   hpValueEl.textContent = String(clamped);
   hpFillEl.style.width = `${clamped}%`;
+  if (hpTrailEl) hpTrailEl.style.width = `${clamped}%`;
   hpFillEl.classList.toggle('hp-fill--mid', clamped <= 60 && clamped > 30);
   hpFillEl.classList.toggle('hp-fill--low', clamped <= 30);
 
@@ -733,7 +851,28 @@ function flashHitmarker(isHead) {
   clearTimeout(hitmarkerTimeout);
   hitmarkerTimeout = setTimeout(() => {
     hitmarker.classList.remove('hitmarker--active');
-  }, 160);
+  }, 170);
+}
+
+function spawnDamageNumber(amount, isHead) {
+  if (!damageFloatLayer) return;
+  const el = document.createElement('span');
+  el.className = `dmg-pop${isHead ? ' dmg-pop--head' : ''}`;
+  el.textContent = isHead ? `-${amount}!` : `-${amount}`;
+  el.style.setProperty('--dx', `${Math.round((Math.random() - 0.5) * 44)}px`);
+  damageFloatLayer.appendChild(el);
+  setTimeout(() => el.remove(), 720);
+}
+
+let elimTimeout = null;
+function showElimBanner(tag, text) {
+  elimBannerTag.textContent = tag;
+  elimBannerText.textContent = text;
+  elimBanner.hidden = false;
+  clearTimeout(elimTimeout);
+  elimTimeout = setTimeout(() => {
+    elimBanner.hidden = true;
+  }, 1900);
 }
 
 let calloutTimeout = null;
@@ -744,7 +883,7 @@ function showHitCallout(text, isHead) {
   clearTimeout(calloutTimeout);
   calloutTimeout = setTimeout(() => {
     hitCallout.hidden = true;
-  }, 1050);
+  }, 950);
 }
 
 function pushKillFeed(text) {
@@ -854,7 +993,6 @@ function openInviteModal() {
   inviteUrlInput.value = shareUrl;
   inviteFeedback.textContent = '';
 
-  // Generate QR code locally via qrcode-generator
   qrContainer.innerHTML = '';
   if (typeof window.qrcode === 'function') {
     const qr = window.qrcode(0, 'M');
@@ -903,6 +1041,10 @@ function renderScoreboard() {
 // ==================== EVENT WIRING ====================
 function bindEvents() {
   window.addEventListener('resize', resizeArCanvas);
+  document.addEventListener('fullscreenchange', syncFullscreenUI);
+  document.addEventListener('webkitfullscreenchange', syncFullscreenUI);
+
+  btnFullscreen.addEventListener('click', toggleFullscreen);
 
   btnFire.addEventListener('pointerdown', (e) => {
     e.preventDefault();
@@ -1008,14 +1150,13 @@ function bindEvents() {
     renderScoreboard();
   });
 
-  // Backdrop tap closes modals
   [mapModal, inviteModal, scoreboardModal].forEach((m) => {
     m.addEventListener('click', (e) => {
       if (e.target === m) m.hidden = true;
     });
   });
 
-  // Keyboard support for desktop testing (Space = shoot, R = reload)
+  // Keyboard shortcuts (Space = shoot, R = reload, F = fullscreen, 1/2/3 = weapons)
   window.addEventListener('keydown', (e) => {
     if (!state.inArena) return;
     if (e.code === 'Space') {
@@ -1023,6 +1164,14 @@ function bindEvents() {
       fireWeapon();
     } else if (e.key === 'r' || e.key === 'R') {
       reloadWeapon();
+    } else if (e.key === 'f' || e.key === 'F') {
+      toggleFullscreen();
+    } else if (e.key === '1') {
+      selectWeapon('rifle');
+    } else if (e.key === '2') {
+      selectWeapon('pistol');
+    } else if (e.key === '3') {
+      selectWeapon('sniper');
     }
   });
 }
@@ -1038,3 +1187,4 @@ function escapeHtml(str = '') {
 // Boot
 initLobby();
 bindEvents();
+syncFullscreenUI();

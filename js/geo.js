@@ -274,6 +274,15 @@ export class GeoTracker {
       });
     }
 
+    // Rotating subtle radar sweep beam
+    const sweepAngle = ((performance.now() / 2600) % 1) * Math.PI * 2 - Math.PI / 2;
+    ctx.strokeStyle = 'rgba(16, 185, 129, 0.32)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + Math.cos(sweepAngle) * radius, cy + Math.sin(sweepAngle) * radius);
+    ctx.stroke();
+
     // Self center blip
     ctx.fillStyle = '#10b981';
     ctx.beginPath();
@@ -282,6 +291,90 @@ export class GeoTracker {
     ctx.strokeStyle = '#ffffff';
     ctx.lineWidth = 1.5;
     ctx.stroke();
+  }
+
+  renderCompassTape(canvas, myId, myTeam, matchMode, players, pings = []) {
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    const center = w / 2;
+    const pxPerDeg = w / 120; // 120-degree horizontal window
+    const heading = this.heading;
+
+    const labels = {
+      0: 'N',
+      45: 'NE',
+      90: 'E',
+      135: 'SE',
+      180: 'S',
+      225: 'SW',
+      270: 'W',
+      315: 'NW',
+    };
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    // Draw degree ticks every 15 degrees
+    for (let deg = 0; deg < 360; deg += 15) {
+      const rel = getRelativeAngle(deg, heading);
+      if (Math.abs(rel) > 65) continue;
+      const x = center + rel * pxPerDeg;
+      const isMajor = deg % 45 === 0;
+
+      ctx.strokeStyle = isMajor ? 'rgba(242, 246, 244, 0.7)' : 'rgba(242, 246, 244, 0.25)';
+      ctx.lineWidth = isMajor ? 1.5 : 1;
+      ctx.beginPath();
+      ctx.moveTo(x, 4);
+      ctx.lineTo(x, isMajor ? 11 : 8);
+      ctx.stroke();
+
+      if (labels[deg]) {
+        ctx.fillStyle = deg === 0 ? '#f59e0b' : 'rgba(242, 246, 244, 0.88)';
+        ctx.font = deg === 0 ? 'bold 11px "JetBrains Mono", monospace' : '600 10px "JetBrains Mono", monospace';
+        ctx.fillText(labels[deg], x, 20);
+      } else if (deg % 30 === 0) {
+        ctx.fillStyle = 'rgba(152, 166, 179, 0.65)';
+        ctx.font = '500 9px "JetBrains Mono", monospace';
+        ctx.fillText(String(deg), x, 20);
+      }
+    }
+
+    // Plot enemy & rally ping bearing diamonds along the compass ribbon
+    if (this.coords) {
+      pings.forEach((ping) => {
+        if (ping.lat == null || ping.lng == null) return;
+        const b = getBearingDegrees(this.coords.lat, this.coords.lng, ping.lat, ping.lng);
+        const rel = getRelativeAngle(b, heading);
+        const clamped = Math.max(-56, Math.min(56, rel));
+        const x = center + clamped * pxPerDeg;
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath();
+        ctx.arc(x, 12, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      Object.values(players).forEach((p) => {
+        if (p.id === myId || !p.gps || p.gps.lat == null || p.hp <= 0) return;
+        const b = getBearingDegrees(this.coords.lat, this.coords.lng, p.gps.lat, p.gps.lng);
+        const rel = getRelativeAngle(b, heading);
+        const clamped = Math.max(-56, Math.min(56, rel));
+        const x = center + clamped * pxPerDeg;
+        const isAlly = matchMode === 'tdm' && p.team === myTeam;
+
+        ctx.fillStyle = isAlly ? '#10b981' : '#ef4444';
+        ctx.beginPath();
+        ctx.moveTo(x, 7);
+        ctx.lineTo(x + 4.5, 12);
+        ctx.lineTo(x, 17);
+        ctx.lineTo(x - 4.5, 12);
+        ctx.closePath();
+        ctx.fill();
+      });
+    }
   }
 
   ensureLeafletMap(containerEl) {
