@@ -617,7 +617,7 @@ async function handleSoloMode() {
 // ==================== PRE-MATCH WAITING ROOM ====================
 function getRoomShareUrl() {
   const code = state.roomState.roomCode;
-  return `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(code)}&v=16`;
+  return `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(code)}&v=17`;
 }
 
 function enterWaitingRoom() {
@@ -1847,7 +1847,7 @@ function bindEvents() {
     if (navigator.share) {
       try {
         await navigator.share({
-          title: 'REAL ARENA — Real-World AR Shooter',
+          title: 'STRIKE IRL — Real-World AR FPS',
           text: `Join room ${state.roomState.roomCode} and battle in AR!`,
           url: shareUrl,
         });
@@ -1912,7 +1912,7 @@ function bindEvents() {
     if (navigator.share) {
       try {
         await navigator.share({
-          title: 'REAL ARENA — Join My Match',
+          title: 'STRIKE IRL — Join My Match',
           text: `Join room ${state.roomState.roomCode} in the Waiting Room!`,
           url,
         });
