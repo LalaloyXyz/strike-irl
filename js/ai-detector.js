@@ -1,7 +1,7 @@
 // Zero-Freeze Real-Time AI Human Detection (Off-Main-Thread Web Worker + Safe Fallback)
 // + 60 FPS Gyro-Compensated Predictive Tracker + Bearing & Apparent-Height Spatial Fusion
 
-import { formatDistanceThai, getBearingDegrees, getDistanceMeters, getRelativeAngle } from './geo.js?v=14';
+import { formatDistanceThai, getBearingDegrees, getDistanceMeters, getRelativeAngle } from './geo.js?v=16';
 
 const BASE_CAMERA_HFOV_DEG = 64;
 const BASE_CAMERA_VFOV_DEG = 58;
@@ -56,7 +56,7 @@ export class BodyDetector {
   async init() {
     if (this.loading || this.ready) return;
     this.loading = true;
-    this.onStatus?.('กำลังโหลด AI…', false);
+    this.onStatus?.('Loading AI…', false);
 
     // 1. Prefer dedicated Off-Main-Thread Web Worker (ZERO UI / camera / touch freezes!)
     const canTryWorker =
@@ -93,7 +93,7 @@ export class BodyDetector {
       const timer = setTimeout(() => finish(false), 16000);
 
       try {
-        const w = new Worker('js/ai-worker.js?v=11');
+        const w = new Worker('js/ai-worker.js?v=16');
         this.worker = w;
 
         w.onmessage = (e) => {
@@ -103,7 +103,7 @@ export class BodyDetector {
           if (msg.type === 'READY') {
             this.useWorker = true;
             this.ready = true;
-            this.onStatus?.('AI พร้อม', true);
+            this.onStatus?.('AI Ready', true);
             finish(true);
             return;
           }
@@ -162,13 +162,13 @@ export class BodyDetector {
         dummy.height = 120;
         await this.cocoModel.detect(dummy, 1, 0.5).catch(() => {});
         this.ready = true;
-        this.onStatus?.('AI พร้อม', true);
+        this.onStatus?.('AI Ready', true);
       } else {
-        this.onStatus?.('AI ไม่พร้อม', false);
+        this.onStatus?.('AI Offline', false);
       }
     } catch (err) {
       console.error('Main-thread AI init failed:', err);
-      this.onStatus?.('AI ไม่พร้อม', false);
+      this.onStatus?.('AI Offline', false);
     }
   }
 
@@ -754,7 +754,7 @@ export class BodyDetector {
             ? 'KIA'
             : isLockedTarget && lock.zone === 'HEAD'
               ? `HEAD x2${distStr ? ` · ${distStr}` : ''}`
-              : distStr || (isAlly ? 'ทีมเดียวกัน' : `${Math.round(matched.hp)} HP`);
+              : distStr || (isAlly ? 'ALLY' : `${Math.round(matched.hp)} HP`);
 
         drawFloatingUserNameplate(ctx, clampedX, clampedY, {
           name: matched.name,

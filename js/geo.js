@@ -37,8 +37,8 @@ export function getRelativeAngle(targetBearing, myHeading) {
 
 export function formatDistanceThai(meters) {
   if (meters == null || Number.isNaN(meters)) return '—';
-  if (meters < 1000) return `${Math.round(meters)} ม.`;
-  return `${(meters / 1000).toFixed(2)} กม.`;
+  if (meters < 1000) return `${Math.round(meters)}m`;
+  return `${(meters / 1000).toFixed(2)}km`;
 }
 
 export function getCardinal(deg) {
@@ -199,11 +199,11 @@ export class GeoTracker {
 
   startGps() {
     if (!('geolocation' in navigator)) {
-      this.onStatusChange?.('err', 'อุปกรณ์ไม่รองรับ GPS');
+      this.onStatusChange?.('err', 'GPS not supported');
       return;
     }
 
-    this.onStatusChange?.('wait', 'กำลังค้นหาพิกัด GPS…');
+    this.onStatusChange?.('wait', 'Acquiring GPS…');
 
     if (this.watchId !== null) {
       navigator.geolocation.clearWatch(this.watchId);
@@ -234,10 +234,10 @@ export class GeoTracker {
       (err) => {
         const msg =
           err.code === 1
-            ? 'ไม่ได้อนุญาต GPS'
+            ? 'GPS permission denied'
             : err.code === 2
-              ? 'สัญญาณ GPS อ่อน'
-              : 'ค้นหา GPS หมดเวลา';
+              ? 'Weak GPS signal'
+              : 'GPS timed out';
         this.onStatusChange?.('err', msg);
       },
       {
@@ -630,7 +630,7 @@ export class GeoTracker {
         fillOpacity: 0.3,
         weight: 2,
       })
-        .bindTooltip(`จุดรวมพลโดย ${escapeHtml(ping.by || 'เพื่อน')}`, { permanent: false })
+        .bindTooltip(`Rally ping by ${escapeHtml(ping.by || 'Ally')}`, { permanent: false })
         .addTo(this.map);
       this.pingMarkers.push(circle);
     });

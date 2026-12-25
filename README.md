@@ -1,16 +1,19 @@
-# REAL ARENA — เกมยิงปืนโลกจริง AR + AI + GPS
+# REAL ARENA — Real-World AR Camera Shooter
 
-เว็บเกมยิงปืนผ่านกล้องมือถือที่ใช้สถานที่จริงเป็นสนามรบ พร้อม AI ตรวจจับร่างกาย (Headshot / Body Shot), เรดาร์และแผนที่ GPS แสดงพิกัดเพื่อนแบบเรียลไทม์ และมัลติเพลเยอร์ P2P (WebRTC) เล่นผ่านมือถือได้ทันทีโดยไม่ต้องตั้งเซิร์ฟเวอร์
+A mobile-first real-world AR camera FPS web game playable online immediately with friends—no dedicated server or app install required. Point your phone's rear camera at friends in real life, lock on with real-time AI human detection, track everyone on a live GPS radar & map, and battle over direct WebRTC P2P multiplayer.
 
-## ฟีเจอร์หลัก
-- **Live AR Camera HUD:** เปิดกล้องหลังมือถือเต็มจอ พร้อมสลับกล้องหน้า/หลัง ซูม 2x และเปิดไฟฉาย (สำหรับอุปกรณ์ที่รองรับ)
-- **AI Human Body Detection:** ใช้ TensorFlow.js **MoveNet MultiPose Lightning** (พร้อมระบบสำรอง **COCO-SSD**) ตรวจจับโครงกระดูก ศีรษะ และลำตัวคนจริงแบบเรียลไทม์บนมือถือ แยกจุดยิง **HEADSHOT x2** และ **BODY HIT**
-- **Real-Time GPS Radar & Map:** แชร์พิกัด GPS + เข็มทิศมือถือ แสดงจุดเพื่อน ระยะเป็นเมตร และทิศทางบนมินิเรดาร์ และกดขยายดูแผนที่โลกจริงพร้อมปักหมุดจุดรวมพลได้
-- **Serverless P2P Multiplayer:** สร้างห้องเพื่อรับ **รหัสห้อง + QR Code + ลิงก์ชวนเพื่อน** เชื่อมมือถือหากันโดยตรงด้วย WebRTC (PeerJS) เล่นได้ทั้งโหมดอิสระ (Free-For-All) และแบ่งทีม (Red vs Blue)
-- **3 อาวุธ + เสียงสังเคราะห์ Web Audio + สั่นแจ้งเตือน (Haptics):** MK-18 Pulse, Viper-9, VX-7 Precision Sniper 2x
+**Play Live:** https://lalaloyxyz.github.io/real-arena-ar-shooter/
 
-## วิธีเล่นกับเพื่อน
-1. เปิดลิงก์เกมบนมือถือ (แนะนำ Chrome บน Android หรือ Safari บน iOS)
-2. อนุญาตสิทธิ์ **กล้อง (Camera)**, **ตำแหน่ง (GPS)** และ **เข็มทิศ**
-3. คนแรกกด **"สร้างห้องเล่นกับเพื่อน"** แล้วส่งลิงก์หรือให้เพื่อนสแกน **QR Code**
-4. หันกล้องเล็งเพื่อนจนเป้าขึ้นสถานะ `TARGET LOCKED` หรือ `HEADSHOT x2` แล้วกดยิง!
+## Key Features
+- **Live AR Camera & First-Person Weapon Viewmodel:** Fullscreen rear-camera viewfinder with photorealistic animated 1st-person weapons (`MK-18` full-auto rifle, `Viper-9` pistol, `VX-7` 2x sniper), muzzle flash, brass shell ejection, and toggleable **Fire-Flash** real camera LED strobe (`OFF` / `FIRE` / `ON`).
+- **Off-Main-Thread AI Human Detection:** Runs TensorFlow.js `COCO-SSD (lite_mobilenet_v2)` inside a dedicated Web Worker (`js/ai-worker.js`) with 60 FPS gyro-compensated predictive tracking—smooth head & body hitboxes (`HEAD x2` / `BODY`) without freezing the viewfinder.
+- **Real-Time GPS Radar, Compass & Spatial Nameplates:** Accuracy-weighted GPS Kalman filter + 3D tilt-compensated compass with 1-tap bearing calibration, live circular radar, scrolling compass ribbon, expandable OpenStreetMap modal with rally pings, and floating username + Shield/HP bars anchored directly above each player.
+- **Zero-Server P2P Multiplayer:** Create a room for a 5-character code, scannable QR code, and 1-tap invite join screen over WebRTC (PeerJS + STUN/TURN relays). Supports **Free-For-All**, **Team Deathmatch (Red vs Blue)**, and **Solo AR Bot Practice**.
+- **Dual Shield + HP & Authoritative Respawn:** `100 HP` + regenerating `50 Shield`, synthesized Web Audio sound effects, haptics, kill feed, live scoreboard, and timestamp-synced respawn timer.
+
+## How to Play with Friends
+1. Open the live game URL on your phone (Chrome on Android or Safari on iOS).
+2. Allow **Camera**, **Location (GPS)**, and **Compass** permissions.
+3. One player taps **Create Room**, then lets friends scan the **QR Code** or open the invite link to join in 1 tap.
+4. Once everyone appears in the Waiting Room, the Host taps **Start Match**.
+5. Aim at friends until the crosshair locks (`TARGET LOCKED` / `HEAD x2`) and press the floating fire trigger.

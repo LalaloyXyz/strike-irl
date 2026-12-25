@@ -1,7 +1,7 @@
 // Serverless WebRTC P2P Multiplayer via PeerJS
 // Authoritative Host-Star Topology + Shield/Armor + Bug-Free Timestamp Respawn Sync
 
-import { getBearingDegrees, getDistanceMeters, getRelativeAngle } from './geo.js?v=14';
+import { getBearingDegrees, getDistanceMeters, getRelativeAngle } from './geo.js?v=16';
 
 const PEER_PREFIX = 'realarena-v1-';
 const ROOM_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -200,7 +200,7 @@ export class ArenaNetwork {
   async hostRoom({ name, team, matchMode, weaponId = 'rifle' }) {
     this.destroy();
     if (typeof window.Peer === 'undefined') {
-      throw new Error('ไม่สามารถโหลดระบบเชื่อมต่อ PeerJS ได้ กรุณาเช็กอินเทอร์เน็ต');
+      throw new Error('Failed to load PeerJS networking. Check your internet connection.');
     }
 
     this.isSolo = false;
@@ -227,7 +227,7 @@ export class ArenaNetwork {
     }
 
     if (!this.roomCode) {
-      throw lastErr || new Error('สร้างห้องไม่สำเร็จ กรุณาลองใหม่');
+      throw lastErr || new Error('Could not create room. Please try again.');
     }
 
     this.players = {
@@ -237,7 +237,7 @@ export class ArenaNetwork {
 
     this.peer.on('connection', (conn) => this._handleIncomingClient(conn));
     this.peer.on('disconnected', () => {
-      this.onStatus?.('สัญญาณเชื่อมต่อขาดช่วง กำลังต่อใหม่…');
+      this.onStatus?.('Connection interrupted, reconnecting…');
       setTimeout(() => {
         try {
           if (this.peer && !this.peer.destroyed && this.peer.disconnected) {
@@ -255,12 +255,12 @@ export class ArenaNetwork {
   async joinRoom({ roomCode, name, team, weaponId = 'rifle' }) {
     this.destroy();
     if (typeof window.Peer === 'undefined') {
-      throw new Error('ไม่สามารถโหลดระบบเชื่อมต่อ PeerJS ได้ กรุณาเช็กอินเทอร์เน็ต');
+      throw new Error('Failed to load PeerJS networking. Check your internet connection.');
     }
 
     const cleanCode = roomCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (cleanCode.length < 4) {
-      throw new Error('กรุณากรอกรหัสห้องให้ครบถ้วน');
+      throw new Error('Please enter a valid room code.');
     }
 
     this.isSolo = false;
@@ -308,12 +308,12 @@ export class ArenaNetwork {
       };
 
       const timeout = setTimeout(() => {
-        done(new Error(`ไม่พบห้อง ${cleanCode} หรือหัวห้องปิดหน้าจอไปแล้ว`));
+        done(new Error(`Room ${cleanCode} not found or host closed the screen.`));
       }, 14000);
 
       const onPeerErr = (err) => {
         if (err?.type === 'peer-unavailable') {
-          done(new Error(`ไม่พบห้อง ${cleanCode} กรุณาเช็กรหัสห้องหรือให้หัวห้องเปิดหน้าจอไว้`));
+          done(new Error(`Room ${cleanCode} not found. Check the code or make sure the host is online.`));
         }
       };
 
@@ -328,13 +328,13 @@ export class ArenaNetwork {
       });
 
       conn.on('error', (err) => {
-        done(err || new Error(`เชื่อมต่อห้อง ${cleanCode} ไม่สำเร็จ`));
+        done(err || new Error(`Failed to connect to room ${cleanCode}.`));
       });
     });
 
     conn.on('close', () => {
       this._stopClientSyncWatcher();
-      this.onDisconnect?.('หัวห้องปิดการเชื่อมต่อแล้ว');
+      this.onDisconnect?.('Host closed the room.');
     });
 
     // Wait briefly (up to 1.8s) for initial STATE_SYNC so Waiting Room immediately shows all players!
@@ -486,7 +486,7 @@ export class ArenaNetwork {
 
       const timer = setTimeout(() => {
         peer.destroy();
-        reject(new Error('เชื่อมต่อเซิร์ฟเวอร์จับคู่หมดเวลา กรุณาลองอีกครั้ง'));
+        reject(new Error('Matchmaking server timed out. Please try again.'));
       }, 12000);
 
       peer.on('open', () => {
@@ -501,7 +501,7 @@ export class ArenaNetwork {
           peer.destroy();
           reject(err);
         } else {
-          this.onStatus?.(`เครือข่าย: ${err.type || err.message}`);
+          this.onStatus?.(`Network: ${err.type || err.message}`);
         }
       });
     });
@@ -531,9 +531,9 @@ export class ArenaNetwork {
         delete this.players[conn.peer];
         this._broadcast({
           type: 'KILL_FEED',
-          payload: { text: `${leftName} ออกจากสนามรบ` },
+          payload: { text: `${leftName} left the match` },
         });
-        this.onKillEvent?.(`${leftName} ออกจากสนามรบ`);
+        this.onKillEvent?.(`${leftName} left the match`);
         this._broadcastState();
       }
     };
@@ -556,7 +556,7 @@ export class ArenaNetwork {
           payload?.weaponId || 'rifle',
           false
         );
-        const joinedText = `${this.players[senderId].name} เข้าร่วมห้อง`;
+        const joinedText = `${this.players[senderId].name} joined the room`;
         this._broadcast({ type: 'KILL_FEED', payload: { text: joinedText } });
         this.onKillEvent?.(joinedText);
       } else {
@@ -848,7 +848,7 @@ export class ArenaNetwork {
       p.respawnRemainingMs = 0;
       p.killedBy = '';
     });
-    const text = 'หัวห้องรีเซ็ตคะแนนเริ่มรอบใหม่!';
+    const text = 'Host reset scores for a new round.';
     this._broadcast({ type: 'KILL_FEED', payload: { text } });
     this.onKillEvent?.(text);
     this._broadcastState();
@@ -859,7 +859,7 @@ export class ArenaNetwork {
     const ping = {
       lat: payload.lat,
       lng: payload.lng,
-      by: sender?.name || payload.by || 'เพื่อน',
+      by: sender?.name || payload.by || 'Ally',
       ts: Date.now(),
     };
     this.pings = [ping, ...this.pings.filter((x) => Date.now() - x.ts < 90000)].slice(0, 5);
@@ -934,7 +934,7 @@ export class ArenaNetwork {
 
     if (eliminated) {
       const tag = payload.zone === 'HEAD' ? ' [HEADSHOT]' : '';
-      const text = `${shooter.name} ยิง ${target.name} ล้ม!${tag}`;
+      const text = `${shooter.name} eliminated ${target.name}${tag}`;
       this._broadcast({ type: 'KILL_FEED', payload: { text } });
       this.onKillEvent?.(text);
     }

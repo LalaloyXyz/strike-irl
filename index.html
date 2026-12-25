@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="th">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
@@ -13,14 +13,14 @@
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Prompt:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
 
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.min.css" />
-  <link rel="stylesheet" href="styles.css?v=15" />
+  <link rel="stylesheet" href="styles.css?v=16" />
 </head>
 <body>
   <!-- ==================== LOBBY SCREEN ==================== -->
-  <main id="lobby-screen" class="screen screen--active" aria-label="หน้าหลัก">
+  <main id="lobby-screen" class="screen screen--active" aria-label="Home">
     <div class="sheet-shell">
       <header class="app-header">
         <div class="app-brand">
@@ -28,7 +28,7 @@
           <h1>REAL ARENA</h1>
         </div>
 
-        <button id="btn-lobby-fullscreen" class="ghost-pill" type="button" title="เต็มจอ" aria-label="เปิดโหมดเต็มจอ">
+        <button id="btn-lobby-fullscreen" class="ghost-pill" type="button" title="Fullscreen" aria-label="Toggle Fullscreen">
           <svg class="fs-icon-expand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <polyline points="15 3 21 3 21 9" />
             <polyline points="9 21 3 21 3 15" />
@@ -41,31 +41,31 @@
             <line x1="14" y1="10" x2="21" y2="3" />
             <line x1="3" y1="21" x2="10" y2="14" />
           </svg>
-          <span>เต็มจอ</span>
+          <span>Fullscreen</span>
         </button>
       </header>
 
       <p class="lead-copy">
-        เกมยิงปืนโลกจริงผ่านกล้อง พร้อม AI จับร่างกายและแชร์พิกัด GPS กับเพื่อน
+        Real-world AR camera shooter with AI body detection and live GPS multiplayer.
       </p>
 
-      <section class="surface lobby-card" aria-label="ตั้งค่าการเล่น">
+      <section class="surface lobby-card" aria-label="Match Setup">
         <!-- Focused QR-Scan / Invite Link Banner (shown automatically when ?room=CODE) -->
         <div id="invite-join-banner" class="invite-banner" hidden>
           <div class="invite-banner-left">
             <span class="invite-live-dot" aria-hidden="true"></span>
-            <span class="invite-banner-label">คำเชิญเข้าห้อง</span>
+            <span class="invite-banner-label">Room Invite</span>
           </div>
           <span id="invite-banner-code" class="invite-banner-code mono">-----</span>
         </div>
 
         <div class="field">
-          <label for="player-name-input">ชื่อผู้เล่น</label>
+          <label for="player-name-input">Player Name</label>
           <input
             id="player-name-input"
             type="text"
             maxlength="16"
-            placeholder="ใส่ชื่อเรียกของคุณ"
+            placeholder="Enter your callsign"
             autocomplete="nickname"
           />
         </div>
@@ -73,55 +73,55 @@
         <!-- Instant 1-Tap Prominent Join CTA when arriving via QR code / invite link -->
         <div id="invite-join-actions" class="action-stack" hidden>
           <button id="btn-invite-join" class="btn btn--primary btn--lg btn--join-hero" type="button">
-            เข้าร่วมห้องนี้ทันที
+            Join Room Now
           </button>
         </div>
 
         <div id="mode-row" class="field-row">
           <div class="field">
-            <label for="game-mode-select">โหมด</label>
+            <label for="game-mode-select">Mode</label>
             <select id="game-mode-select">
-              <option value="ffa">อิสระ (Free-For-All)</option>
-              <option value="tdm">แบ่งทีม (Red / Blue)</option>
+              <option value="ffa">Free-For-All</option>
+              <option value="tdm">Team Deathmatch (Red / Blue)</option>
             </select>
           </div>
           <div class="field" id="team-field" hidden>
-            <label for="team-select">ทีม</label>
+            <label for="team-select">Team</label>
             <select id="team-select">
-              <option value="red">ทีมแดง</option>
-              <option value="blue">ทีมน้ำเงิน</option>
+              <option value="red">Red Team</option>
+              <option value="blue">Blue Team</option>
             </select>
           </div>
         </div>
 
         <div class="field">
-          <label>อาวุธ</label>
-          <div class="loadout-grid" role="radiogroup" aria-label="เลือกอาวุธ">
+          <label>Weapon</label>
+          <div class="loadout-grid" role="radiogroup" aria-label="Select Weapon">
             <button type="button" class="loadout-card loadout-card--active" data-lobby-weapon="rifle">
               <img class="weapon-thumb" src="assets/weapon-rifle.webp?v=4" alt="MK-18" />
               <span class="loadout-name">MK-18</span>
-              <span class="loadout-meta mono">30 นัด</span>
+              <span class="loadout-meta mono">30 rds</span>
             </button>
             <button type="button" class="loadout-card" data-lobby-weapon="pistol">
               <img class="weapon-thumb" src="assets/weapon-pistol.webp?v=4" alt="Viper-9" />
               <span class="loadout-name">Viper-9</span>
-              <span class="loadout-meta mono">12 นัด</span>
+              <span class="loadout-meta mono">12 rds</span>
             </button>
             <button type="button" class="loadout-card" data-lobby-weapon="sniper">
               <img class="weapon-thumb" src="assets/weapon-sniper.webp?v=4" alt="VX-7" />
               <span class="loadout-name">VX-7</span>
-              <span class="loadout-meta mono">5 นัด · 2x</span>
+              <span class="loadout-meta mono">5 rds · 2x</span>
             </button>
           </div>
         </div>
 
         <button id="btn-cancel-invite" class="btn btn--text" type="button" hidden>
-          หรือสร้างห้องเอง / เข้าห้องอื่น
+          Create a room or join another
         </button>
 
         <div id="default-lobby-actions" class="action-stack">
           <button id="btn-create-room" class="btn btn--primary" type="button">
-            สร้างห้องเล่นกับเพื่อน
+            Create Room
           </button>
 
           <div class="join-row">
@@ -129,15 +129,15 @@
               id="room-code-input"
               type="text"
               maxlength="8"
-              placeholder="กรอกรหัสห้อง"
+              placeholder="Enter room code"
               autocapitalize="characters"
               spellcheck="false"
             />
-            <button id="btn-join-room" class="btn btn--subtle" type="button">เข้าร่วม</button>
+            <button id="btn-join-room" class="btn btn--subtle" type="button">Join</button>
           </div>
 
           <button id="btn-solo-mode" class="btn btn--text" type="button">
-            ซ้อมยิงเดี่ยว
+            Solo Practice
           </button>
         </div>
 
@@ -147,7 +147,7 @@
   </main>
 
   <!-- ==================== PRE-MATCH WAITING ROOM ==================== -->
-  <section id="waiting-screen" class="screen" aria-label="ห้องรอผู้เล่น">
+  <section id="waiting-screen" class="screen" aria-label="Waiting Room">
     <div class="sheet-shell">
       <header class="app-header">
         <div class="waiting-title-group">
@@ -158,7 +158,7 @@
         </div>
 
         <div class="header-actions">
-          <button id="btn-waiting-fullscreen" class="ghost-pill" type="button" title="เต็มจอ" aria-label="เปิดโหมดเต็มจอ">
+          <button id="btn-waiting-fullscreen" class="ghost-pill" type="button" title="Fullscreen" aria-label="Toggle Fullscreen">
             <svg class="fs-icon-expand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
               <polyline points="15 3 21 3 21 9" />
               <polyline points="9 21 3 21 3 15" />
@@ -171,39 +171,39 @@
               <line x1="14" y1="10" x2="21" y2="3" />
               <line x1="3" y1="21" x2="10" y2="14" />
             </svg>
-            <span>เต็มจอ</span>
+            <span>Fullscreen</span>
           </button>
-          <button id="btn-leave-waiting" class="circle-btn" type="button" title="ออกจากห้อง" aria-label="ออกจากห้อง">✕</button>
+          <button id="btn-leave-waiting" class="circle-btn" type="button" title="Leave Room" aria-label="Leave Room">✕</button>
         </div>
       </header>
 
-      <section class="surface waiting-roster" aria-label="ผู้เล่นในห้อง">
+      <section class="surface waiting-roster" aria-label="Players in Room">
         <div class="section-head">
-          <span>ผู้เล่นในห้อง</span>
-          <span id="waiting-player-count" class="mono muted">1 คน</span>
+          <span>Players</span>
+          <span id="waiting-player-count" class="mono muted">1 player</span>
         </div>
 
         <div id="waiting-players-list" class="waiting-players-list"></div>
 
         <div class="waiting-controls-row">
-          <div class="seg-group" aria-label="เปลี่ยนอาวุธ">
+          <div class="seg-group" aria-label="Switch Weapon">
             <button type="button" class="seg-btn seg-btn--active" data-waiting-weapon="rifle">MK-18</button>
             <button type="button" class="seg-btn" data-waiting-weapon="pistol">Viper-9</button>
             <button type="button" class="seg-btn" data-waiting-weapon="sniper">VX-7</button>
           </div>
-          <button id="btn-waiting-switch-team" class="seg-btn" type="button" hidden>สลับทีม</button>
+          <button id="btn-waiting-switch-team" class="seg-btn" type="button" hidden>Switch Team</button>
         </div>
       </section>
 
-      <section class="surface waiting-invite" aria-label="เชิญเพื่อน">
+      <section class="surface waiting-invite" aria-label="Invite Friends">
         <div class="invite-compact">
           <div id="waiting-qr-box" class="qr-box qr-box--sm" aria-label="QR Code"></div>
           <div class="invite-compact-copy">
-            <p class="invite-title">ชวนเพื่อนเข้าร่วม</p>
-            <p class="invite-desc">สแกน QR หรือส่งลิงก์ให้เพื่อน รายชื่อจะขึ้นด้านบนทันที</p>
+            <p class="invite-title">Invite Friends</p>
+            <p class="invite-desc">Scan QR or share the link. Joined players appear above live.</p>
             <div class="invite-compact-btns">
-              <button id="btn-waiting-copy" class="btn btn--subtle btn--sm" type="button">คัดลอก</button>
-              <button id="btn-waiting-share" class="btn btn--primary btn--sm" type="button">แชร์ลิงก์</button>
+              <button id="btn-waiting-copy" class="btn btn--subtle btn--sm" type="button">Copy</button>
+              <button id="btn-waiting-share" class="btn btn--primary btn--sm" type="button">Share Link</button>
             </div>
             <p id="waiting-copy-feedback" class="copy-note" aria-live="polite"></p>
           </div>
@@ -212,18 +212,18 @@
 
       <footer class="waiting-footer">
         <button id="btn-start-match" class="btn btn--primary btn--lg" type="button">
-          เริ่มเกม
+          Start Match
         </button>
         <div id="waiting-guest-note" class="waiting-status-pill" hidden>
           <span class="pulse-dot"></span>
-          <span>รอหัวห้องกดเริ่มเกม…</span>
+          <span>Waiting for host to start…</span>
         </div>
       </footer>
     </div>
   </section>
 
   <!-- ==================== AR COMBAT HUD SCREEN ==================== -->
-  <section id="arena-screen" class="screen" aria-label="สนามรบ">
+  <section id="arena-screen" class="screen" aria-label="Arena">
     <div id="viewport-stage" class="viewport-stage">
       <video id="camera-video" autoplay playsinline muted></video>
       <canvas id="ar-canvas"></canvas>
@@ -245,8 +245,8 @@
 
     <!-- Camera Fallback Banner -->
     <div id="camera-fallback" class="camera-fallback" hidden>
-      <p id="camera-fallback-msg">ไม่สามารถเปิดกล้องได้ — กำลังใช้โหมดจำลอง</p>
-      <button id="btn-retry-camera" class="btn btn--subtle btn--sm" type="button">เปิดกล้องใหม่</button>
+      <p id="camera-fallback-msg">Camera unavailable — using simulation mode</p>
+      <button id="btn-retry-camera" class="btn btn--subtle btn--sm" type="button">Retry Camera</button>
     </div>
 
     <!-- Clean Minimal FPS Crosshair -->
@@ -272,14 +272,14 @@
 
     <!-- TOP MINIMAL HUD -->
     <header class="hud-top">
-      <button id="btn-open-map" class="radar-widget" type="button" aria-label="เปิดแผนที่ GPS">
+      <button id="btn-open-map" class="radar-widget" type="button" aria-label="Open GPS Map">
         <canvas id="radar-canvas" width="160" height="160"></canvas>
         <span id="radar-range-label" class="radar-meta mono">50m</span>
         <span id="gps-badge" class="gps-dot gps-dot--wait" title="GPS"></span>
       </button>
 
       <div class="hud-center-top">
-        <div class="compass-wrap" aria-label="เข็มทิศ">
+        <div class="compass-wrap" aria-label="Compass">
           <canvas id="compass-tape" width="320" height="32"></canvas>
           <span id="compass-heading" class="compass-deg mono">000° N</span>
         </div>
@@ -289,13 +289,13 @@
           <span class="meta-dot"></span>
           <span id="hud-room-code" class="mono">SOLO</span>
           <span id="hud-peer-count" class="mono muted">1P</span>
-          <button id="btn-open-invite" class="hud-pill-btn" type="button">ชวน</button>
-          <button id="btn-open-scoreboard" class="hud-pill-btn" type="button">คะแนน</button>
+          <button id="btn-open-invite" class="hud-pill-btn" type="button">Invite</button>
+          <button id="btn-open-scoreboard" class="hud-pill-btn" type="button">Score</button>
         </div>
       </div>
 
       <div class="hud-top-right">
-        <button id="btn-fullscreen" class="hud-icon-btn hud-icon-btn--fs" type="button" title="เต็มจอ" aria-label="สลับโหมดเต็มจอ">
+        <button id="btn-fullscreen" class="hud-icon-btn hud-icon-btn--fs" type="button" title="Fullscreen" aria-label="Toggle Fullscreen">
           <svg class="fs-icon-expand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <polyline points="15 3 21 3 21 9" />
             <polyline points="9 21 3 21 3 15" />
@@ -310,26 +310,26 @@
           </svg>
           <span class="fs-mini-label mono">FULL</span>
         </button>
-        <button id="btn-flip-camera" class="hud-icon-btn" type="button" title="สลับกล้อง" aria-label="สลับกล้อง">
+        <button id="btn-flip-camera" class="hud-icon-btn" type="button" title="Flip Camera" aria-label="Flip Camera">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <path d="M11 19H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5" />
             <path d="M13 5h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-5" />
             <circle cx="12" cy="12" r="3" />
           </svg>
         </button>
-        <button id="btn-compass-perm" class="hud-icon-btn" type="button" title="เปิดเข็มทิศ" aria-label="เปิดเข็มทิศ" hidden>
+        <button id="btn-compass-perm" class="hud-icon-btn" type="button" title="Enable Compass" aria-label="Enable Compass" hidden>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
             <circle cx="12" cy="12" r="9" />
             <polygon points="12,6 15,12 12,18 9,12" fill="currentColor" />
           </svg>
         </button>
-        <button id="btn-toggle-torch" class="hud-icon-btn hud-icon-btn--fs" type="button" title="โหมดแฟลช (ปิด / แฟลชตอนยิง / เปิดค้าง)" aria-label="สลับโหมดแฟลชตอนยิง">
+        <button id="btn-toggle-torch" class="hud-icon-btn hud-icon-btn--fs" type="button" title="Flash Mode (Off / Fire-Flash / Steady On)" aria-label="Cycle Flash Mode">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z" />
           </svg>
           <span id="torch-mode-label" class="fs-mini-label mono">OFF</span>
         </button>
-        <button id="btn-exit-arena" class="hud-icon-btn hud-icon-btn--exit" type="button" title="ออก" aria-label="ออกจากเกม">
+        <button id="btn-exit-arena" class="hud-icon-btn hud-icon-btn--exit" type="button" title="Exit" aria-label="Exit Match">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <line x1="18" y1="6" x2="6" y2="18" />
             <line x1="6" y1="6" x2="18" y2="18" />
@@ -342,11 +342,11 @@
     <div id="kill-feed" class="kill-feed" aria-live="polite"></div>
 
     <!-- Live Other Players' Minimal HP Bars -->
-    <div id="target-strip" class="target-strip" aria-label="แถบเลือดผู้เล่นอื่น"></div>
+    <div id="target-strip" class="target-strip" aria-label="Player Health Bars"></div>
 
     <!-- Solo Bot Toggle -->
     <div id="solo-controls" class="solo-controls" hidden>
-      <button id="btn-toggle-bot" class="hud-pill-btn hud-pill-btn--active" type="button">เป้า AR: เปิด</button>
+      <button id="btn-toggle-bot" class="hud-pill-btn hud-pill-btn--active" type="button">AR Bot: ON</button>
     </div>
 
     <!-- BOTTOM MINIMAL HUD (Borderless floating telemetry over subtle vignette) -->
@@ -374,7 +374,7 @@
 
         <div class="coords-line mono" id="my-coords-text">GPS…</div>
 
-        <div class="weapon-switcher" role="tablist" aria-label="เลือกอาวุธ">
+        <div class="weapon-switcher" role="tablist" aria-label="Select Weapon">
           <button class="w-btn w-btn--active" data-weapon="rifle" type="button">MK-18</button>
           <button class="w-btn" data-weapon="pistol" type="button">Viper</button>
           <button class="w-btn" data-weapon="sniper" type="button">VX-7</button>
@@ -391,15 +391,15 @@
           </div>
           <div id="ammo-pips" class="ammo-pips" aria-hidden="true"></div>
           <div class="combat-sub-btns">
-            <button id="btn-zoom" class="hud-pill-btn" type="button" aria-label="ซูม">1x</button>
-            <button id="btn-reload" class="hud-pill-btn" type="button" aria-label="รีโหลด">รีโหลด</button>
+            <button id="btn-zoom" class="hud-pill-btn" type="button" aria-label="Zoom">1x</button>
+            <button id="btn-reload" class="hud-pill-btn" type="button" aria-label="Reload">Reload</button>
           </div>
         </div>
       </div>
     </footer>
 
     <!-- ERGONOMIC THUMB-ZONE FLOATING FIRE TRIGGER -->
-    <button id="btn-fire" class="fire-trigger" type="button" aria-label="ยิง">
+    <button id="btn-fire" class="fire-trigger" type="button" aria-label="Fire">
       <span class="fire-trigger-inner">
         <svg class="fire-trigger-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
           <circle cx="12" cy="12" r="5" />
@@ -415,7 +415,7 @@
     <div id="respawn-overlay" class="respawn-overlay" hidden>
       <div class="respawn-sheet">
         <p class="respawn-label mono">ELIMINATED</p>
-        <p id="killed-by-text" class="respawn-killer">โดย —</p>
+        <p id="killed-by-text" class="respawn-killer">By —</p>
 
         <div class="respawn-ring-wrap">
           <svg class="respawn-ring-svg" viewBox="0 0 120 120" aria-hidden="true">
@@ -425,9 +425,9 @@
           <div class="respawn-timer mono" id="respawn-countdown">5.0</div>
         </div>
 
-        <p id="respawn-hint-text" class="respawn-hint">กำลังคืนชีพอัตโนมัติ…</p>
+        <p id="respawn-hint-text" class="respawn-hint">Respawning automatically…</p>
         <button id="btn-force-respawn" class="btn btn--primary btn--sm respawn-btn" type="button" hidden>
-          คืนชีพตอนนี้
+          Respawn Now
         </button>
       </div>
     </div>
@@ -438,18 +438,18 @@
     <div class="modal-sheet modal-sheet--tall">
       <div class="modal-header">
         <div>
-          <h2 id="map-modal-title">แผนที่และพิกัด GPS</h2>
-          <p id="map-gps-summary" class="modal-sub mono">กำลังค้นหาพิกัด…</p>
+          <h2 id="map-modal-title">Live GPS Map</h2>
+          <p id="map-gps-summary" class="modal-sub mono">Locating GPS…</p>
         </div>
-        <button id="btn-close-map" class="circle-btn" type="button" aria-label="ปิด">✕</button>
+        <button id="btn-close-map" class="circle-btn" type="button" aria-label="Close">✕</button>
       </div>
 
       <div id="leaflet-map" class="leaflet-map"></div>
 
       <div class="map-toolbar">
-        <button id="btn-center-map" class="btn btn--subtle btn--sm" type="button">ตำแหน่งฉัน</button>
-        <button id="btn-ping-location" class="btn btn--primary btn--sm" type="button">ปักหมุด</button>
-        <button id="btn-cycle-radar-range" class="btn btn--subtle btn--sm" type="button">ระยะเรดาร์: 50 ม.</button>
+        <button id="btn-center-map" class="btn btn--subtle btn--sm" type="button">Center Me</button>
+        <button id="btn-ping-location" class="btn btn--primary btn--sm" type="button">Rally Ping</button>
+        <button id="btn-cycle-radar-range" class="btn btn--subtle btn--sm" type="button">Radar: 50m</button>
       </div>
 
       <div id="player-coords-list" class="coords-list"></div>
@@ -461,10 +461,10 @@
     <div class="modal-sheet">
       <div class="modal-header">
         <div>
-          <h2 id="invite-modal-title">ชวนเพื่อนเข้าห้อง</h2>
-          <p class="modal-sub">สแกน QR หรือส่งลิงก์ด้านล่าง</p>
+          <h2 id="invite-modal-title">Invite Friends</h2>
+          <p class="modal-sub">Scan the QR code or share the link below</p>
         </div>
-        <button id="btn-close-invite" class="circle-btn" type="button" aria-label="ปิด">✕</button>
+        <button id="btn-close-invite" class="circle-btn" type="button" aria-label="Close">✕</button>
       </div>
 
       <div class="invite-body">
@@ -472,9 +472,9 @@
         <div id="qr-container" class="qr-box" aria-label="QR Code"></div>
         <div class="invite-url-row">
           <input id="invite-url-input" type="text" readonly />
-          <button id="btn-copy-link" class="btn btn--subtle btn--sm" type="button">คัดลอก</button>
+          <button id="btn-copy-link" class="btn btn--subtle btn--sm" type="button">Copy</button>
         </div>
-        <button id="btn-share-link" class="btn btn--primary" type="button">แชร์ลิงก์ให้เพื่อน</button>
+        <button id="btn-share-link" class="btn btn--primary" type="button">Share Invite Link</button>
         <p id="invite-feedback" class="copy-note" aria-live="polite"></p>
       </div>
     </div>
@@ -485,17 +485,17 @@
     <div class="modal-sheet">
       <div class="modal-header">
         <div>
-          <h2 id="scoreboard-title">ตารางคะแนน</h2>
+          <h2 id="scoreboard-title">Scoreboard</h2>
           <p id="scoreboard-mode-label" class="modal-sub">Free-For-All</p>
         </div>
-        <button id="btn-close-scoreboard" class="circle-btn" type="button" aria-label="ปิด">✕</button>
+        <button id="btn-close-scoreboard" class="circle-btn" type="button" aria-label="Close">✕</button>
       </div>
 
       <div id="scoreboard-list" class="scoreboard-list"></div>
 
       <div class="scoreboard-footer">
-        <button id="btn-back-to-waiting" class="btn btn--subtle btn--sm" type="button" hidden>กลับห้องรอ</button>
-        <button id="btn-reset-scores" class="btn btn--subtle btn--sm" type="button" hidden>รีเซ็ตคะแนน</button>
+        <button id="btn-back-to-waiting" class="btn btn--subtle btn--sm" type="button" hidden>Waiting Room</button>
+        <button id="btn-reset-scores" class="btn btn--subtle btn--sm" type="button" hidden>Reset Scores</button>
       </div>
     </div>
   </div>
@@ -508,6 +508,6 @@
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js" defer></script>
 
   <!-- App Entry -->
-  <script type="module" src="js/app.js?v=15"></script>
+  <script type="module" src="js/app.js?v=16"></script>
 </body>
 </html>

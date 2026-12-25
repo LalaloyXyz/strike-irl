@@ -1,8 +1,8 @@
 // REAL ARENA v3 — Next-Gen Tactical AR FPS Controller
 // Features: 1st-Person Weapon Viewmodel, Dual Shield+HP, All-Player HP Bars, Bug-Free Timestamp Respawn
 
-import { audio } from './audio.js?v=14';
-import { BodyDetector } from './ai-detector.js?v=14';
+import { audio } from './audio.js?v=16';
+import { BodyDetector } from './ai-detector.js?v=16';
 import {
   GeoTracker,
   formatDistanceThai,
@@ -10,9 +10,9 @@ import {
   getCardinal,
   getDistanceMeters,
   getRelativeAngle,
-} from './geo.js?v=14';
-import { ArenaNetwork, MAX_HP, MAX_SHIELD, RESPAWN_DURATION_MS, resolveShotTarget } from './network.js?v=14';
-import { WeaponViewmodel } from './weapon-view.js?v=14';
+} from './geo.js?v=16';
+import { ArenaNetwork, MAX_HP, MAX_SHIELD, RESPAWN_DURATION_MS, resolveShotTarget } from './network.js?v=16';
+import { WeaponViewmodel } from './weapon-view.js?v=16';
 
 const WEAPONS = {
   rifle: {
@@ -270,7 +270,7 @@ async function toggleFullscreen() {
         el.mozRequestFullScreen ||
         el.msRequestFullscreen;
       if (!reqFn) {
-        const msg = 'บน iPhone: กดปุ่มแชร์ (Share) → เพิ่มไปยังหน้าจอโฮม เพื่อเล่นเต็มจอ 100%';
+        const msg = 'On iPhone: tap Share → Add to Home Screen for 100% fullscreen';
         if (state.inArena) pushKillFeed(msg);
         else showLobbyStatus(msg, false);
         return;
@@ -278,7 +278,7 @@ async function toggleFullscreen() {
       await reqFn.call(el);
     }
   } catch (err) {
-    const msg = 'ไม่สามารถเข้าโหมดเต็มจอได้ (บน iOS ใช้ เพิ่มไปยังหน้าจอโฮม)';
+    const msg = 'Fullscreen unavailable (on iOS use Add to Home Screen)';
     if (state.inArena) pushKillFeed(msg);
     else showLobbyStatus(msg, false);
     console.warn('Fullscreen toggle failed:', err);
@@ -309,14 +309,14 @@ function syncFullscreenUI() {
   [btnLobbyFullscreen, btnWaitingFullscreen].forEach((btn) => {
     btn?.classList.toggle('ghost-pill--active', active);
     const label = btn?.querySelector('span');
-    if (label) label.textContent = active ? 'ออกเต็มจอ' : 'เต็มจอ';
+    if (label) label.textContent = active ? 'Exit Fullscreen' : 'Fullscreen';
   });
 }
 
 // ==================== SUBSYSTEMS ====================
 const detector = new BodyDetector({
   onStatus: (text, isReady) => {
-    aiStatusPill.textContent = isReady ? 'AI พร้อม' : text;
+    aiStatusPill.textContent = isReady ? 'AI Ready' : text;
     aiStatusPill.classList.toggle('meta-status--ready', Boolean(isReady));
   },
 });
@@ -373,7 +373,7 @@ const network = new ArenaNetwork({
           stopAutoFire();
           if (!state.respawnActive) {
             const rem = me.respawnRemainingMs > 0 ? me.respawnRemainingMs : RESPAWN_DURATION_MS;
-            startRespawnCountdown(me.killedBy || 'คู่ต่อสู้', rem);
+            startRespawnCountdown(me.killedBy || 'Opponent', rem);
           } else if (me.respawnRemainingMs > 0) {
             // Only pull deadline earlier if Host says less time remains — NEVER reset back to 5.0s!
             const expectedEnd = Date.now() + me.respawnRemainingMs;
@@ -401,7 +401,7 @@ const network = new ArenaNetwork({
   onMatchStart: () => {
     if (!state.inArena) {
       enterArena({ showInviteOnStart: false });
-      pushKillFeed('เริ่มเกมแล้ว! ลุยได้เลย!');
+      pushKillFeed('Match started! Good luck!');
     }
   },
   onReturnToLobby: () => {
@@ -429,8 +429,8 @@ const network = new ArenaNetwork({
       audio.playEliminated();
       startRespawnCountdown(hit.shooterName, hit.respawnDurationMs || RESPAWN_DURATION_MS);
     } else {
-      const shieldNote = hit.shieldBroken ? ' [เกราะแตก!]' : '';
-      pushKillFeed(`ถูก ${hit.shooterName} ยิง (-${hit.damage})${shieldNote}`);
+      const shieldNote = hit.shieldBroken ? ' [SHIELD BROKEN]' : '';
+      pushKillFeed(`Hit by ${hit.shooterName} (-${hit.damage})${shieldNote}`);
     }
   },
   onHitConfirmed: (hit) => {
@@ -451,7 +451,7 @@ const network = new ArenaNetwork({
   },
   onPingReceived: (ping) => {
     audio.playPing();
-    pushKillFeed(`📍 ${ping.by} ปักหมุดจุดรวมพล`);
+    pushKillFeed(`📍 ${ping.by} dropped a rally ping`);
   },
   onStatus: (text) => {
     pushKillFeed(text);
@@ -477,7 +477,7 @@ function setInviteJoinMode(roomCode) {
   if (isInvite) {
     roomCodeInput.value = code;
     if (inviteBannerCode) inviteBannerCode.textContent = code;
-    if (btnInviteJoin) btnInviteJoin.textContent = `เข้าร่วมห้อง ${code}`;
+    if (btnInviteJoin) btnInviteJoin.textContent = `Join Room ${code}`;
     lobbyStatus.hidden = true;
   } else {
     roomCodeInput.value = '';
@@ -551,14 +551,14 @@ async function handleCreateRoom() {
   audio.unlock();
   const profile = getPlayerProfile();
   setLobbyBusy(true);
-  showLobbyStatus('กำลังสร้างห้อง…');
+  showLobbyStatus('Creating room…');
 
   try {
     await geo.startCompass(true).catch(() => {});
     await network.hostRoom(profile);
     enterWaitingRoom();
   } catch (err) {
-    showLobbyStatus(err?.message || 'สร้างห้องไม่สำเร็จ กรุณาลองใหม่', true);
+    showLobbyStatus(err?.message || 'Failed to create room. Please try again.', true);
   } finally {
     setLobbyBusy(false);
   }
@@ -568,15 +568,15 @@ async function handleJoinRoom() {
   audio.unlock();
   const code = roomCodeInput.value.trim().toUpperCase();
   if (!code) {
-    showLobbyStatus('กรุณากรอกรหัสห้องก่อนเข้าร่วม', true);
+    showLobbyStatus('Please enter a room code first.', true);
     roomCodeInput.focus();
     return;
   }
 
   const profile = getPlayerProfile();
   setLobbyBusy(true);
-  if (btnInviteJoin) btnInviteJoin.textContent = `กำลังเข้าห้อง ${code}…`;
-  showLobbyStatus(`กำลังเชื่อมต่อห้อง ${code}…`);
+  if (btnInviteJoin) btnInviteJoin.textContent = `Joining ${code}…`;
+  showLobbyStatus(`Connecting to room ${code}…`);
 
   try {
     await geo.startCompass(true).catch(() => {});
@@ -594,9 +594,9 @@ async function handleJoinRoom() {
       enterWaitingRoom();
     }
   } catch (err) {
-    showLobbyStatus(err?.message || 'ไม่สามารถเข้าห้องได้ กรุณาตรวจสอบรหัสห้อง', true);
+    showLobbyStatus(err?.message || 'Could not join room. Check the room code.', true);
   } finally {
-    if (btnInviteJoin && code) btnInviteJoin.textContent = `เข้าร่วมห้อง ${code}`;
+    if (btnInviteJoin && code) btnInviteJoin.textContent = `Join Room ${code}`;
     setLobbyBusy(false);
   }
 }
@@ -608,16 +608,16 @@ async function handleSoloMode() {
   network.startSolo(profile);
   state.soloKills = 0;
   detector.setBotEnabled(true);
-  btnToggleBot.textContent = 'เป้า AR: เปิด';
+  btnToggleBot.textContent = 'AR Bot: ON';
   btnToggleBot.classList.add('hud-pill-btn--active');
   await enterArena({ showInviteOnStart: false });
-  pushKillFeed('โหมดซ้อมยิง — เล็งคนจริงหรือเป้า AR แล้วกดยิง');
+  pushKillFeed('Solo Practice — aim at real people or the AR Bot and fire');
 }
 
 // ==================== PRE-MATCH WAITING ROOM ====================
 function getRoomShareUrl() {
   const code = state.roomState.roomCode;
-  return `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(code)}&v=15`;
+  return `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(code)}&v=16`;
 }
 
 function enterWaitingRoom() {
@@ -672,13 +672,13 @@ function renderWaitingRoom() {
   });
 
   waitingRoomCode.textContent = rs.roomCode || '-----';
-  waitingModeLabel.textContent = rs.matchMode === 'tdm' ? 'แบ่งทีม (Red / Blue)' : 'อิสระ (Free-For-All)';
-  waitingPlayerCount.textContent = `${players.length} คน`;
+  waitingModeLabel.textContent = rs.matchMode === 'tdm' ? 'Team Deathmatch (Red / Blue)' : 'Free-For-All';
+  waitingPlayerCount.textContent = `${players.length} ${players.length === 1 ? 'player' : 'players'}`;
 
   btnStartMatch.hidden = !rs.isHost;
   waitingGuestNote.hidden = rs.isHost;
   if (rs.isHost) {
-    btnStartMatch.textContent = `เริ่มเกม (${players.length} คน)`;
+    btnStartMatch.textContent = `Start Match (${players.length})`;
   }
 
   btnWaitingSwitchTeam.hidden = rs.matchMode !== 'tdm';
@@ -707,15 +707,15 @@ function renderWaitingRoom() {
       <div class="waiting-player-info">
         <div class="waiting-name-line">
           <span class="waiting-name">${escapeHtml(p.name)}</span>
-          ${p.isHost ? '<span class="tag-subtle tag-host">หัวห้อง</span>' : ''}
-          ${isMe ? '<span class="tag-subtle">คุณ</span>' : ''}
+          ${p.isHost ? '<span class="tag-subtle tag-host">HOST</span>' : ''}
+          ${isMe ? '<span class="tag-subtle">YOU</span>' : ''}
         </div>
         <div class="waiting-sub-line">
           <span class="mono">${escapeHtml(wName)}</span>
-          ${rs.matchMode === 'tdm' ? ` · ${p.team === 'blue' ? 'ทีมน้ำเงิน' : 'ทีมแดง'}` : ''}
+          ${rs.matchMode === 'tdm' ? ` · ${p.team === 'blue' ? 'Blue Team' : 'Red Team'}` : ''}
         </div>
       </div>
-      <span class="gps-state-dot${hasGps ? ' gps-state-dot--ok' : ''}">${hasGps ? 'GPS' : 'รอ GPS'}</span>
+      <span class="gps-state-dot${hasGps ? ' gps-state-dot--ok' : ''}">${hasGps ? 'GPS' : 'No GPS'}</span>
     `;
     waitingPlayersList.appendChild(row);
   });
@@ -815,7 +815,7 @@ async function startCamera(facing = 'environment') {
   syncTorchUI();
 
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    showCameraFallback('เบราว์เซอร์ไม่รองรับกล้อง (ต้องเปิดผ่าน HTTPS) — ใช้โหมดเป้าจำลองแทนได้');
+    showCameraFallback('Camera unavailable (HTTPS required) — you can still practice with the AR Bot.');
     return;
   }
 
@@ -890,7 +890,7 @@ async function startCamera(facing = 'environment') {
     }
   } catch (err) {
     console.warn('Camera error:', err);
-    showCameraFallback('ไม่ได้รับสิทธิ์เปิดกล้อง — กดลองเปิดกล้องอีกครั้ง หรือทดสอบด้วยเป้าจำลอง AR');
+    showCameraFallback('Camera permission denied — tap Retry Camera or practice with the AR Bot.');
   }
 }
 
@@ -980,19 +980,19 @@ async function toggleTorch() {
     triggerShotFlash('pistol');
     pushKillFeed(
       state.torchSupported
-        ? 'โหมดแฟลชตอนยิง: เปิด (ยิงแล้วไฟแฟลชจะกะพริบ)'
-        : 'โหมดแฟลชตอนยิง: เปิด (หากเครื่องรองรับไฟแฟลชจะกะพริบตอนยิง)'
+        ? 'Fire-Flash: ON (LED blinks on every shot)'
+        : 'Fire-Flash: ON (LED blinks if supported by browser)'
     );
   } else if (next === 'on') {
     state.torchDesiredOn = true;
     await _syncHardwareTorch();
     pushKillFeed(
-      state.torchSupported ? 'ไฟฉาย: เปิดค้าง' : 'เบราว์เซอร์นี้ไม่รองรับการเปิดไฟฉายกล้อง'
+      state.torchSupported ? 'Flashlight: Steady ON' : 'Camera flashlight not supported on this browser'
     );
   } else {
     state.torchDesiredOn = false;
     await _syncHardwareTorch();
-    pushKillFeed('ไฟแฟลช: ปิด');
+    pushKillFeed('Flash: OFF');
   }
 }
 
@@ -1109,8 +1109,8 @@ function startGameLoop() {
 function startRespawnCountdown(killerName, durationMs = RESPAWN_DURATION_MS) {
   const safeDuration = Math.max(1000, Math.min(10000, Number(durationMs) || RESPAWN_DURATION_MS));
   stopAutoFire();
-  killedByText.textContent = `โดย ${killerName || 'คู่ต่อสู้'}`;
-  respawnHintText.textContent = 'กำลังคืนชีพอัตโนมัติพร้อมเกราะเต็ม…';
+  killedByText.textContent = `Eliminated by ${killerName || 'Opponent'}`;
+  respawnHintText.textContent = 'Respawning automatically with full shield…';
 
   if (!state.respawnActive) {
     state.respawnActive = true;
@@ -1150,7 +1150,7 @@ function tickRespawnCountdown() {
 
   if (remMs <= 0) {
     const overdueMs = -diffMs;
-    respawnHintText.textContent = 'กำลังซิงก์การคืนชีพ…';
+    respawnHintText.textContent = 'Syncing respawn…';
 
     // Repeatedly request authoritative respawn / state re-sync from Host
     if (now - state.lastRespawnReqAt >= 500) {
@@ -1193,10 +1193,10 @@ function finishRespawnLocally() {
   state.reloading = false;
   state.reloadingStartedAt = 0;
   clearTimeout(state.reloadTimeoutId);
-  btnReload.textContent = 'รีโหลด';
+  btnReload.textContent = 'Reload';
   weaponView.cancelReload();
   updateAmmoUI();
-  pushKillFeed('คืนชีพพร้อมเกราะเต็ม 100 HP / 50 SHIELD!');
+  pushKillFeed('Respawned with full 100 HP / 50 Shield!');
 }
 
 // ==================== WEAPONS & SHOOTING ====================
@@ -1207,7 +1207,7 @@ function selectWeapon(id) {
   state.weaponId = id;
   state.reloading = false;
   state.reloadingStartedAt = 0;
-  btnReload.textContent = 'รีโหลด';
+  btnReload.textContent = 'Reload';
   activeWeaponNameEl.textContent = WEAPONS[id].name;
 
   weaponTabs.forEach((tab) => {
@@ -1296,7 +1296,7 @@ function reloadWeapon() {
   stopAutoFire();
   state.reloading = true;
   state.reloadingStartedAt = performance.now();
-  btnReload.textContent = 'รีโหลด…';
+  btnReload.textContent = 'Reloading…';
 
   // Schedule completion FIRST so audio/VFX errors can NEVER leave reloading stuck true!
   clearTimeout(state.reloadTimeoutId);
@@ -1304,7 +1304,7 @@ function reloadWeapon() {
     state.ammo[state.weaponId] = w.maxAmmo;
     state.reloading = false;
     state.reloadingStartedAt = 0;
-    btnReload.textContent = 'รีโหลด';
+    btnReload.textContent = 'Reload';
     updateAmmoUI();
   }, w.reloadMs);
 
@@ -1335,7 +1335,7 @@ function fireWeapon() {
   if (state.reloading && now - state.reloadingStartedAt > 3500) {
     state.reloading = false;
     state.ammo[state.weaponId] = w.maxAmmo;
-    btnReload.textContent = 'รีโหลด';
+    btnReload.textContent = 'Reload';
     updateAmmoUI();
   }
 
@@ -1398,13 +1398,13 @@ function fireWeapon() {
           hudKdBadge.textContent = `${me.kills}K / ${me.deaths}D`;
         }
         showElimBanner(isHead ? 'HEADSHOT ELIMINATION' : 'TARGET ELIMINATED', `AR BOT #${state.soloKills}`);
-        pushKillFeed(`ยิงเป้า AR ล้ม! รวม ${state.soloKills} ตัว`);
+        pushKillFeed(`AR Bot eliminated! Total: ${state.soloKills}`);
       } else {
         showHitCallout(`${isHead ? 'HEADSHOT' : 'HIT'} AR BOT -${damage}`, isHead);
       }
     } else {
       spawnDamageNumber(damage, isHead, false);
-      showHitCallout(`${isHead ? 'HEADSHOT' : 'BODY HIT'} คนจริง -${damage}`, isHead);
+      showHitCallout(`${isHead ? 'HEADSHOT' : 'BODY HIT'} TARGET -${damage}`, isHead);
     }
 
     if (state.ammo[state.weaponId] === 0) reloadWeapon();
@@ -1435,7 +1435,7 @@ function fireWeapon() {
       });
 
   if (!resolved) {
-    showHitCallout('AI ตรวจพบคน แต่ยังไม่มีศัตรูในห้อง', false);
+    showHitCallout('Person detected, but no enemy in room', false);
   } else {
     network.sendShotHit({
       targetId: resolved.player.id,
@@ -1600,7 +1600,7 @@ function renderTargetStrip() {
         <div class="mini-shield-track"><div class="mini-shield-fill" style="width:${shPct}%"></div></div>
         <div class="mini-hp-track"><div class="mini-hp-fill" style="width:${hpPct}%"></div></div>
       </div>
-      ${canCalibrate ? '<button type="button" class="roster-align-btn">เล็งใส่คนนี้แล้วกดเทียบทิศ</button>' : ''}
+      ${canCalibrate ? '<button type="button" class="roster-align-btn">Aim & Align Compass</button>' : ''}
     `;
 
     btn.addEventListener('click', (e) => {
@@ -1610,7 +1610,7 @@ function renderTargetStrip() {
           const trueBearing = getBearingDegrees(geo.coords.lat, geo.coords.lng, p.gps.lat, p.gps.lng);
           geo.calibrateToBearing(trueBearing);
           audio.playPing();
-          pushKillFeed(`เทียบทิศเข็มทิศตรงกับ ${p.name} แล้ว`);
+          pushKillFeed(`Compass aligned to ${p.name}`);
         }
         return;
       }
@@ -1619,8 +1619,8 @@ function renderTargetStrip() {
       renderTargetStrip();
       pushKillFeed(
         state.manualTargetId
-          ? `ล็อกเป้าไปที่ ${p.name}`
-          : 'กลับสู่โหมดล็อกเป้าอัตโนมัติ (GPS + เข็มทิศ)'
+          ? `Target locked on ${p.name}`
+          : 'Auto-targeting restored (GPS + Compass)'
       );
     });
     targetStripEl.appendChild(btn);
@@ -1647,14 +1647,14 @@ function refreshMapModal() {
   geo.updateLeafletMarkers(rs.myId, me?.team, rs.matchMode, rs.players, rs.pings);
 
   mapGpsSummary.textContent = geo.coords
-    ? `พิกัดฉัน: ${geo.coords.lat.toFixed(6)}, ${geo.coords.lng.toFixed(6)} (±${geo.coords.accuracy}m)`
-    : 'กำลังรอสัญญาณ GPS จากมือถือ…';
+    ? `My GPS: ${geo.coords.lat.toFixed(6)}, ${geo.coords.lng.toFixed(6)} (±${geo.coords.accuracy}m)`
+    : 'Waiting for phone GPS lock…';
 
   playerCoordsList.innerHTML = '';
   Object.values(rs.players).forEach((p) => {
     const isMe = p.id === rs.myId;
     const coords = isMe ? geo.coords : p.gps;
-    let distText = isMe ? 'คุณ' : 'ไม่มี GPS';
+    let distText = isMe ? 'You' : 'No GPS';
     if (!isMe && geo.coords && coords) {
       const m = getDistanceMeters(geo.coords.lat, geo.coords.lng, coords.lat, coords.lng);
       const b = getBearingDegrees(geo.coords.lat, geo.coords.lng, coords.lat, coords.lng);
@@ -1667,7 +1667,7 @@ function refreshMapModal() {
       <div class="coord-row-left">
         <span class="coord-row-name">${escapeHtml(p.name)} (${p.hp} HP · ${p.shield ?? 0} SH)</span>
         <span class="coord-row-gps mono">${
-          coords ? `${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)}` : 'รอพิกัด GPS…'
+          coords ? `${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)}` : 'Waiting for GPS…'
         }</span>
       </div>
       <span class="coord-row-dist">${distText}</span>
@@ -1697,7 +1697,7 @@ function openInviteModal() {
 function renderScoreboard() {
   const rs = state.roomState;
   scoreboardModeLabel.textContent = rs.isSolo
-    ? 'โหมดซ้อมยิงเดี่ยว'
+    ? 'Solo Practice'
     : rs.matchMode === 'tdm'
       ? 'Team Deathmatch (Red vs Blue)'
       : 'Free-For-All';
@@ -1795,7 +1795,7 @@ function bindEvents() {
     const ok = await geo.startCompass(true);
     if (ok) {
       btnCompassPerm.hidden = true;
-      pushKillFeed('เปิดใช้งานเข็มทิศแล้ว');
+      pushKillFeed('Compass enabled');
     }
   });
 
@@ -1804,7 +1804,7 @@ function bindEvents() {
   btnToggleBot.addEventListener('click', () => {
     const next = !detector.botEnabled;
     detector.setBotEnabled(next);
-    btnToggleBot.textContent = `เป้า AR: ${next ? 'เปิด' : 'ปิด'}`;
+    btnToggleBot.textContent = `AR Bot: ${next ? 'ON' : 'OFF'}`;
     btnToggleBot.classList.toggle('hud-pill-btn--active', next);
     renderTargetStrip();
   });
@@ -1816,7 +1816,7 @@ function bindEvents() {
   btnCenterMap.addEventListener('click', () => geo.centerMapOnMe());
   btnPingLocation.addEventListener('click', () => {
     if (!geo.coords) {
-      pushKillFeed('ยังไม่ได้รับพิกัด GPS');
+      pushKillFeed('GPS location not ready yet');
       return;
     }
     network.sendRallyPing(geo.coords.lat, geo.coords.lng);
@@ -1824,8 +1824,8 @@ function bindEvents() {
   });
   btnCycleRadarRange.addEventListener('click', () => {
     const r = geo.cycleRadarRange();
-    radarRangeLabel.textContent = `${r}M`;
-    btnCycleRadarRange.textContent = `ระยะเรดาร์: ${r} ม.`;
+    radarRangeLabel.textContent = `${r}m`;
+    btnCycleRadarRange.textContent = `Radar: ${r}m`;
   });
 
   btnOpenInvite.addEventListener('click', openInviteModal);
@@ -1835,11 +1835,11 @@ function bindEvents() {
   btnCopyLink.addEventListener('click', async () => {
     try {
       await navigator.clipboard.writeText(inviteUrlInput.value);
-      inviteFeedback.textContent = 'คัดลอกลิงก์ชวนเพื่อนแล้ว!';
+      inviteFeedback.textContent = 'Invite link copied!';
     } catch {
       inviteUrlInput.select();
       document.execCommand('copy');
-      inviteFeedback.textContent = 'คัดลอกลิงก์แล้ว!';
+      inviteFeedback.textContent = 'Link copied!';
     }
   });
   btnShareLink.addEventListener('click', async () => {
@@ -1847,8 +1847,8 @@ function bindEvents() {
     if (navigator.share) {
       try {
         await navigator.share({
-          title: 'REAL ARENA — มาดวลยิงปืน AR โลกจริงกัน!',
-          text: `เข้าห้อง ${state.roomState.roomCode} แล้วมาลุยกันเลย`,
+          title: 'REAL ARENA — Real-World AR Shooter',
+          text: `Join room ${state.roomState.roomCode} and battle in AR!`,
           url: shareUrl,
         });
         return;
@@ -1901,7 +1901,7 @@ function bindEvents() {
     const url = getRoomShareUrl();
     try {
       await navigator.clipboard.writeText(url);
-      waitingCopyFeedback.textContent = 'คัดลอกลิงก์ชวนเพื่อนแล้ว!';
+      waitingCopyFeedback.textContent = 'Invite link copied!';
     } catch {
       waitingCopyFeedback.textContent = url;
     }
@@ -1912,8 +1912,8 @@ function bindEvents() {
     if (navigator.share) {
       try {
         await navigator.share({
-          title: 'REAL ARENA — เข้าห้องรอดวลปืน AR กัน!',
-          text: `เข้าห้อง ${state.roomState.roomCode} รอหัวห้องกดเริ่มเกมได้เลย`,
+          title: 'REAL ARENA — Join My Match',
+          text: `Join room ${state.roomState.roomCode} in the Waiting Room!`,
           url,
         });
         return;
