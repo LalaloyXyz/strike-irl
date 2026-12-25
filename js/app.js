@@ -1,8 +1,8 @@
 // REAL ARENA v3 — Next-Gen Tactical AR FPS Controller
 // Features: 1st-Person Weapon Viewmodel, Dual Shield+HP, All-Player HP Bars, Bug-Free Timestamp Respawn
 
-import { audio } from './audio.js?v=3';
-import { BodyDetector } from './ai-detector.js?v=3';
+import { audio } from './audio.js?v=4';
+import { BodyDetector } from './ai-detector.js?v=4';
 import {
   GeoTracker,
   formatDistanceThai,
@@ -10,9 +10,9 @@ import {
   getCardinal,
   getDistanceMeters,
   getRelativeAngle,
-} from './geo.js?v=3';
-import { ArenaNetwork, MAX_HP, MAX_SHIELD, RESPAWN_DURATION_MS, resolveShotTarget } from './network.js?v=3';
-import { WeaponViewmodel } from './weapon-view.js?v=3';
+} from './geo.js?v=4';
+import { ArenaNetwork, MAX_HP, MAX_SHIELD, RESPAWN_DURATION_MS, resolveShotTarget } from './network.js?v=4';
+import { WeaponViewmodel } from './weapon-view.js?v=4';
 
 const WEAPONS = {
   rifle: {
@@ -662,39 +662,43 @@ function startGameLoop() {
       );
     }
 
-    // 2. Find current predicted enemy for floating AR health bar above locked human
+    // 2. Render AI overlay + real-world spatial AR user nameplates anchored directly above each player
     const rs = state.roomState;
     const me = rs.players[rs.myId];
-    let lockedEnemy = null;
-    if (!rs.isSolo) {
-      const predicted = resolveShotTarget({
-        myId: rs.myId,
-        myTeam: me?.team,
-        matchMode: rs.matchMode,
-        myGps: geo.coords,
-        myHeading: geo.heading,
-        hasCompass: geo.hasCompass,
-        players: rs.players,
-        manualTargetId: state.manualTargetId,
-      });
-      lockedEnemy = predicted?.player || null;
-    }
+    const spatialCtx = !rs.isSolo
+      ? {
+          myId: rs.myId,
+          myTeam: me?.team,
+          matchMode: rs.matchMode,
+          myGps: geo.coords,
+          myHeading: geo.heading,
+          hasCompass: geo.hasCompass,
+          manualTargetId: state.manualTargetId,
+          mirrored: state.facingMode === 'user',
+          players: rs.players,
+        }
+      : null;
 
     const zoomFactor = state.zoomed ? 1.85 : 1;
-    const lock = detector.renderOverlay(arCanvas, zoomFactor, lockedEnemy);
+    const lock = detector.renderOverlay(arCanvas, zoomFactor, spatialCtx);
 
-    // 3. Render 1st-Person Animated Weapon Viewmodel
+    // 3. Render 1st-Person Animated Photorealistic Weapon Viewmodel
     weaponView.render(now);
 
-    // 4. Crosshair & Trigger Lock State
+    // 4. Crosshair & Trigger Lock State (showing exact matched player's username!)
     const isLocked = Boolean(lock?.locked);
     const isHead = isLocked && lock.zone === 'HEAD';
+    const matchedName = lock?.target?.matchedPlayer?.name;
     crosshair.classList.toggle('crosshair--locked', isLocked);
     crosshair.classList.toggle('crosshair--headshot', isHead);
     btnFire.classList.toggle('fire-btn--locked', isLocked);
 
     if (isLocked) {
-      lockLabel.textContent = isHead ? 'HEADSHOT x2' : 'TARGET LOCKED';
+      if (matchedName) {
+        lockLabel.textContent = isHead ? `${matchedName} · HEAD x2` : matchedName;
+      } else {
+        lockLabel.textContent = isHead ? 'HEADSHOT x2' : 'TARGET LOCKED';
+      }
       lockLabel.hidden = false;
     } else {
       lockLabel.hidden = true;
@@ -918,19 +922,28 @@ function fireWeapon() {
     return;
   }
 
-  // Online P2P Match
+  // Online P2P Match — shoot the exact player whose nameplate sits above the aimed body!
   const rs = state.roomState;
   const me = rs.players[rs.myId];
-  const resolved = resolveShotTarget({
-    myId: rs.myId,
-    myTeam: me?.team,
-    matchMode: rs.matchMode,
-    myGps: geo.coords,
-    myHeading: geo.heading,
-    hasCompass: geo.hasCompass,
-    players: rs.players,
-    manualTargetId: state.manualTargetId,
-  });
+  const directMatch = lock.target?.matchedPlayer;
+  const directValid =
+    directMatch &&
+    directMatch.id !== rs.myId &&
+    directMatch.hp > 0 &&
+    !(rs.matchMode === 'tdm' && directMatch.team && me?.team && directMatch.team === me.team);
+
+  const resolved = directValid
+    ? { player: directMatch, distance: lock.target?.matchedDistance ?? null, method: 'ar-body-match' }
+    : resolveShotTarget({
+        myId: rs.myId,
+        myTeam: me?.team,
+        matchMode: rs.matchMode,
+        myGps: geo.coords,
+        myHeading: geo.heading,
+        hasCompass: geo.hasCompass,
+        players: rs.players,
+        manualTargetId: state.manualTargetId,
+      });
 
   if (!resolved) {
     showHitCallout('AI ตรวจพบคน แต่ยังไม่มีศัตรูในห้อง', false);

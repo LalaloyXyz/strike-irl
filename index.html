@@ -16,7 +16,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=JetBrains+Mono:wght@500;700&family=Prompt:wght@400;500;600;700&display=swap" rel="stylesheet" />
 
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.min.css" />
-  <link rel="stylesheet" href="styles.css?v=3" />
+  <link rel="stylesheet" href="styles.css?v=4" />
 </head>
 <body>
   <!-- ==================== LOBBY / DEPLOYMENT SCREEN ==================== -->
@@ -55,7 +55,7 @@
       </header>
 
       <p class="lobby-subtitle">
-        เปลี่ยนโลกจริงรอบตัวเป็นสนามรบ FPS — โมเดลปืนมุมมองบุคคลที่หนึ่ง + AI ตรวจจับร่างกาย + แถบเลือดผู้เล่นและเรดาร์ GPS แบบเรียลไทม์
+        เปลี่ยนโลกจริงรอบตัวเป็นสนามรบ FPS — โมเดลปืนสมจริง + ป้ายชื่อและแถบเลือดลอยบนหัวเพื่อนตามตำแหน่งจริง + เรดาร์ GPS
       </p>
 
       <section class="panel lobby-form" aria-label="ตั้งค่าผู้เล่นและอาวุธ">
@@ -92,32 +92,26 @@
           </div>
         </div>
 
-        <!-- Interactive Primary Loadout Cards with Silhouettes -->
+        <!-- Interactive Primary Loadout Cards with Real Weapon Renders -->
         <div class="field">
           <label>คลังอาวุธเริ่มต้น (LOADOUT)</label>
           <div class="loadout-grid" role="radiogroup" aria-label="เลือกอาวุธเริ่มต้น">
             <button type="button" class="loadout-card loadout-card--active" data-lobby-weapon="rifle">
-              <svg class="weapon-silhouette" viewBox="0 0 80 28" fill="currentColor" aria-hidden="true">
-                <path d="M4 13h22l4-4h16l3 3h18v3h9v3h-9v2H48l-4 7h-6l2-7H27l-3 5h-6l2-5H12l-8 3v-7z" />
-              </svg>
+              <img class="weapon-thumb" src="assets/weapon-rifle.webp?v=4" alt="MK-18 Pulse Rifle" />
               <span class="loadout-code mono">MK-18</span>
               <span class="loadout-role">ไรเฟิลจู่โจม</span>
               <span class="loadout-stat mono">25/55 · 30R</span>
             </button>
             <button type="button" class="loadout-card" data-lobby-weapon="pistol">
-              <svg class="weapon-silhouette" viewBox="0 0 80 28" fill="currentColor" aria-hidden="true">
-                <path d="M18 8h38v6h-8l-3 11h-9l2-10H22l-4-2V8z" />
-              </svg>
+              <img class="weapon-thumb" src="assets/weapon-pistol.webp?v=4" alt="Viper-9 Tactical Pistol" />
               <span class="loadout-code mono">VIPER-9</span>
               <span class="loadout-role">ปืนพกไว</span>
               <span class="loadout-stat mono">30/65 · 12R</span>
             </button>
             <button type="button" class="loadout-card" data-lobby-weapon="sniper">
-              <svg class="weapon-silhouette" viewBox="0 0 80 28" fill="currentColor" aria-hidden="true">
-                <path d="M2 14h24l5-6h18v3h29v3H52l-3 4H36l-3 7h-7l2-7H18l-16 4v-8z" />
-              </svg>
+              <img class="weapon-thumb" src="assets/weapon-sniper.webp?v=4" alt="VX-7 Marksman 2x" />
               <span class="loadout-code mono">VX-7 2X</span>
-              <span class="loadout-role">สไนเปอร์</span>
+              <span class="loadout-role">มาร์คสแมน</span>
               <span class="loadout-stat mono">60/100 · 5R</span>
             </button>
           </div>
@@ -479,6 +473,6 @@
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js" defer></script>
 
   <!-- App ES Module Entry -->
-  <script type="module" src="js/app.js?v=3"></script>
+  <script type="module" src="js/app.js?v=4"></script>
 </body>
 </html>
