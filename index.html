@@ -16,7 +16,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Prompt:wght@400;500;600&display=swap" rel="stylesheet" />
 
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.min.css" />
-  <link rel="stylesheet" href="styles.css?v=13" />
+  <link rel="stylesheet" href="styles.css?v=15" />
 </head>
 <body>
   <!-- ==================== LOBBY SCREEN ==================== -->
@@ -50,6 +50,15 @@
       </p>
 
       <section class="surface lobby-card" aria-label="ตั้งค่าการเล่น">
+        <!-- Focused QR-Scan / Invite Link Banner (shown automatically when ?room=CODE) -->
+        <div id="invite-join-banner" class="invite-banner" hidden>
+          <div class="invite-banner-left">
+            <span class="invite-live-dot" aria-hidden="true"></span>
+            <span class="invite-banner-label">คำเชิญเข้าห้อง</span>
+          </div>
+          <span id="invite-banner-code" class="invite-banner-code mono">-----</span>
+        </div>
+
         <div class="field">
           <label for="player-name-input">ชื่อผู้เล่น</label>
           <input
@@ -61,7 +70,14 @@
           />
         </div>
 
-        <div class="field-row">
+        <!-- Instant 1-Tap Prominent Join CTA when arriving via QR code / invite link -->
+        <div id="invite-join-actions" class="action-stack" hidden>
+          <button id="btn-invite-join" class="btn btn--primary btn--lg btn--join-hero" type="button">
+            เข้าร่วมห้องนี้ทันที
+          </button>
+        </div>
+
+        <div id="mode-row" class="field-row">
           <div class="field">
             <label for="game-mode-select">โหมด</label>
             <select id="game-mode-select">
@@ -99,7 +115,11 @@
           </div>
         </div>
 
-        <div class="action-stack">
+        <button id="btn-cancel-invite" class="btn btn--text" type="button" hidden>
+          หรือสร้างห้องเอง / เข้าห้องอื่น
+        </button>
+
+        <div id="default-lobby-actions" class="action-stack">
           <button id="btn-create-room" class="btn btn--primary" type="button">
             สร้างห้องเล่นกับเพื่อน
           </button>
@@ -488,6 +508,6 @@
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js" defer></script>
 
   <!-- App Entry -->
-  <script type="module" src="js/app.js?v=14"></script>
+  <script type="module" src="js/app.js?v=15"></script>
 </body>
 </html>

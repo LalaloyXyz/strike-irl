@@ -57,6 +57,13 @@ const RING_CIRCUMFERENCE = 2 * Math.PI * 52; // 326.73
 const lobbyScreen = document.getElementById('lobby-screen');
 const waitingScreen = document.getElementById('waiting-screen');
 const arenaScreen = document.getElementById('arena-screen');
+const inviteJoinBanner = document.getElementById('invite-join-banner');
+const inviteBannerCode = document.getElementById('invite-banner-code');
+const inviteJoinActions = document.getElementById('invite-join-actions');
+const btnInviteJoin = document.getElementById('btn-invite-join');
+const modeRow = document.getElementById('mode-row');
+const btnCancelInvite = document.getElementById('btn-cancel-invite');
+const defaultLobbyActions = document.getElementById('default-lobby-actions');
 const playerNameInput = document.getElementById('player-name-input');
 const gameModeSelect = document.getElementById('game-mode-select');
 const teamField = document.getElementById('team-field');
@@ -457,6 +464,27 @@ const network = new ArenaNetwork({
 });
 
 // ==================== LOBBY INITIALIZATION ====================
+function setInviteJoinMode(roomCode) {
+  const code = (roomCode || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const isInvite = code.length >= 4;
+
+  if (inviteJoinBanner) inviteJoinBanner.hidden = !isInvite;
+  if (inviteJoinActions) inviteJoinActions.hidden = !isInvite;
+  if (btnCancelInvite) btnCancelInvite.hidden = !isInvite;
+  if (modeRow) modeRow.hidden = isInvite;
+  if (defaultLobbyActions) defaultLobbyActions.hidden = isInvite;
+
+  if (isInvite) {
+    roomCodeInput.value = code;
+    if (inviteBannerCode) inviteBannerCode.textContent = code;
+    if (btnInviteJoin) btnInviteJoin.textContent = `เข้าร่วมห้อง ${code}`;
+    lobbyStatus.hidden = true;
+  } else {
+    roomCodeInput.value = '';
+    lobbyStatus.hidden = true;
+  }
+}
+
 function initLobby() {
   const savedName = localStorage.getItem('realarena_callsign');
   if (savedName) {
@@ -466,8 +494,7 @@ function initLobby() {
   const params = new URLSearchParams(window.location.search);
   const invitedRoom = params.get('room');
   if (invitedRoom) {
-    roomCodeInput.value = invitedRoom.toUpperCase();
-    showLobbyStatus(`ได้รับคำเชิญเข้าห้อง ${invitedRoom.toUpperCase()} — กรอกชื่อแล้วกด "เข้าร่วม" ได้เลย`, false);
+    setInviteJoinMode(invitedRoom);
   }
 
   gameModeSelect.addEventListener('change', () => {
@@ -483,6 +510,14 @@ function initLobby() {
 
   btnCreateRoom.addEventListener('click', handleCreateRoom);
   btnJoinRoom.addEventListener('click', handleJoinRoom);
+  btnInviteJoin?.addEventListener('click', handleJoinRoom);
+  btnCancelInvite?.addEventListener('click', () => setInviteJoinMode(''));
+  playerNameInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && inviteJoinActions && !inviteJoinActions.hidden) {
+      e.preventDefault();
+      handleJoinRoom();
+    }
+  });
   btnSoloMode.addEventListener('click', handleSoloMode);
   btnLobbyFullscreen.addEventListener('click', toggleFullscreen);
 }
@@ -508,6 +543,7 @@ function showLobbyStatus(msg, isError = false) {
 function setLobbyBusy(busy) {
   btnCreateRoom.disabled = busy;
   btnJoinRoom.disabled = busy;
+  if (btnInviteJoin) btnInviteJoin.disabled = busy;
   btnSoloMode.disabled = busy;
 }
 
@@ -539,6 +575,7 @@ async function handleJoinRoom() {
 
   const profile = getPlayerProfile();
   setLobbyBusy(true);
+  if (btnInviteJoin) btnInviteJoin.textContent = `กำลังเข้าห้อง ${code}…`;
   showLobbyStatus(`กำลังเชื่อมต่อห้อง ${code}…`);
 
   try {
@@ -559,6 +596,7 @@ async function handleJoinRoom() {
   } catch (err) {
     showLobbyStatus(err?.message || 'ไม่สามารถเข้าห้องได้ กรุณาตรวจสอบรหัสห้อง', true);
   } finally {
+    if (btnInviteJoin && code) btnInviteJoin.textContent = `เข้าร่วมห้อง ${code}`;
     setLobbyBusy(false);
   }
 }
@@ -579,7 +617,7 @@ async function handleSoloMode() {
 // ==================== PRE-MATCH WAITING ROOM ====================
 function getRoomShareUrl() {
   const code = state.roomState.roomCode;
-  return `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(code)}&v=14`;
+  return `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(code)}&v=15`;
 }
 
 function enterWaitingRoom() {
